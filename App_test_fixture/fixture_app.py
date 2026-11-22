@@ -35,6 +35,18 @@ from .datasource import make_source
 from .fixture_runtime import FixtureRuntime
 
 
+# 读方向推值控件：(tag, 标签, 默认值, 值类型, 可选值)
+PUSH_FIELDS = [
+    ("demo.status", "状态文本", "设备运行中", "text", None),
+    ("demo.statusColor", "状态颜色", "#89ddff", "color", None),
+    ("demo.temp", "温度数值", "温度: 23.5 ℃", "text", None),
+    ("demo.lamp", "指示灯颜色", "#00ff00", "color",
+     ["#00ff00", "#ff0000", "#ffcc00", "#524848"]),
+    ("demo.lampVisible", "指示灯可见", "true", "bool", ["true", "false"]),
+]
+
+
+
 class FixtureWindow(QWidget):
     """一层极薄的壳：状态条 + stage.view，业务全在 FixtureRuntime 里。"""
 
@@ -80,6 +92,7 @@ class FixtureWindow(QWidget):
         super().closeEvent(event)
 
 
+   
 def ensure_cjk_fonts() -> int:
     """离屏 QPA 不会加载系统字体，中文会全部渲染成方块（□□□）。
 

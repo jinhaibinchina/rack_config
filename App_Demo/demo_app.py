@@ -182,13 +182,13 @@ class DemoWindow(QMainWindow):
     def _push_one(self, tag: str) -> None:
         value = self._read_widget(tag)
         self.stage.tags.update(tag, value)
-        self.stage.tags.flush_now()
+        # self.stage.tags.flush_now()
         self._read_log(f"推送 {tag} = {value!r}")
 
     def _push_all(self) -> None:
         values = {tag: self._read_widget(tag) for tag, *_ in PUSH_FIELDS}
         self.stage.tags.update_many(values)
-        self.stage.tags.flush_now()
+        # self.stage.tags.flush_now()
         self._read_log(f"一键推送 {len(values)} 个 tag")
 
     # ------------------------------------------------------------------

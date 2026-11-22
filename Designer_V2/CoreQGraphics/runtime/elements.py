@@ -642,6 +642,12 @@ class RuntimeElement(QObject):
             return True
         if key == "context":
             it.context = "" if v is None else str(v)
+            # 运行态显示文本变了：只在实测尺寸超出当前容器时扩框（阈值触发、
+            # 只扩不缩、不写 _page），避免文字溢出命中区又不产生逐帧抖动。
+            # 非 text 图元没有这个 hook，getattr 守卫后安全跳过。
+            ensure = getattr(it, "_ensure_text_fits", None)
+            if callable(ensure):
+                ensure()
         elif key == "checked":
             it.checked = bool(v)
         elif key == "stroke":

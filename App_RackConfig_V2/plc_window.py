@@ -61,6 +61,7 @@ class ConfigWindow(LoadWidget):
     host_selected_change =Signal(int)
     update_rcd_window = Signal()
 
+    
     class HmiConfig(LoadDialog):
         def __init__(self,plc_mgr:PLCManager,host_start_No=1,host_count=1, parent=None):
             datas = plc_mgr.read_data(21,124,20, priority=True)
@@ -137,6 +138,8 @@ class ConfigWindow(LoadWidget):
         scene_frame_layout.addWidget(self.rack_stores)
         scene_frame.setLayout(scene_frame_layout)
 
+        self.version_passed = True
+
         self.plc_mgr = plc_mgr
         self.plc_mgr.connect()
         # self.data_broker = DataBroker(plc_mgr)
@@ -155,11 +158,24 @@ class ConfigWindow(LoadWidget):
                 return get_string(buf, offset)
             except (TypeError, IndexError, UnicodeDecodeError):
                 return ""
+        def vkey(s):
+            s = s.lstrip('Vv')                      # 去掉前缀
+            return tuple(map(int, s.split('.')))
 
         plc_name  = _safe_string(datas, 2)
         check_sum = _safe_string(datas, 24)
         self.soft_major_ver = get_usint(datas,46)
         version = str(get_usint(datas,46)) + '.'+ str(get_usint(datas,47)) +'.'+str(get_usint(datas,48))
+
+        if vkey(version) > vkey(global_cfg.get_version()):
+            
+            print('版本校验失败')
+            self.version_passed = False
+            return
+        else:
+            print('版本校验成功')
+            
+
         run_elapse_time = get_dint(datas,50)
         self.cpu_led_rn = get_int(datas,54)
         self.cpu_led_er = get_int(datas,56)
@@ -1489,6 +1505,7 @@ class Rcd(QListWidget):
 class WindowContainer(LoadWidget):
 
     name_update = Signal(str)
+    ask_close_tab =Signal()
 
     def __init__(self,plc_mgr:PLCManager,data_broker:DataBroker,SerialNumber:str, parent=None):
 
@@ -1504,14 +1521,22 @@ class WindowContainer(LoadWidget):
         rightArea:QTabWidget = self.ui.right_area
         
         w = ConfigWindow(plc_mgr,data_broker,SerialNumber)
+
         w.name_update.connect(lambda e: self.name_update.emit(e))
         layout.addWidget( w)
-        w.host_selected_change.connect(self.on_host_select_change)
-        
-        leftArea.setLayout(layout)
 
+        leftArea.setLayout(layout)
         leftArea.setMaximumWidth(layout.sizeHint().width())
         self._ConfigWindow = w
+
+        if not w.version_passed:
+
+            QTimer.singleShot(1000,self.ask_close_tab.emit)
+
+            return
+        
+        w.host_selected_change.connect(self.on_host_select_change)
+        
 
 
         middle_area: QFrame = self.ui.middle_area
@@ -1551,7 +1576,7 @@ class WindowContainer(LoadWidget):
         self._ConfigWindow.update_rcd_window.connect(lambda:w.update_list_widget(4))
         self._rcd =w
 
-        datas = self.plc_mgr.read_data(41,0,10, priority=True)
+        datas = self.plc_mgr.read_data(41,0,16, priority=True)
         if datas is None:
             return
         self.rack_global_w.apply_db41(datas)
@@ -1596,9 +1621,11 @@ class WindowContainer(LoadWidget):
             self._ConfigWindow.on_login_success()
             self._recipe.on_login_success()
             self._RackStorage.on_login_success()
+            self.rack_global_w.model.on_login_success()
         else:
             self._ConfigWindow.on_logout()
             self._recipe.on_logout()
             self._RackStorage.on_logout()
+            self.rack_global_w.model.on_logout()
             global_cfg._user_name = ''
 

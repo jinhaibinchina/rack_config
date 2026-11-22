@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import math
 import os
-
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtCore import QPointF, QRectF, Qt,QSize
 from PySide6.QtGui import (
     QBrush, QColor, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
 )
@@ -39,7 +39,17 @@ from .g_widgets import paint_variant
 LINE_HIT_HALF = 30.0
 # 触发加厚的「细轴」判定阈值，与旧 Core 一致
 LINE_THIN_AXIS = 6.0
-
+def load_svg(path: str, size: QSize | None = None) -> QPixmap:
+        renderer = QSvgRenderer(path)
+        if not renderer.isValid():
+            return QPixmap()
+        sz = size or renderer.defaultSize()      # 取 SVG 的 viewBox 尺寸
+        pm = QPixmap(sz)
+        pm.fill(Qt.transparent)
+        painter = QPainter(pm)
+        renderer.render(painter)                  # 不传 target rect = 铺满整张
+        painter.end()
+        return pm
 
 def _selection_overlay(painter: QPainter, item: BaseItem) -> None:
     if not item.isSelected():
@@ -73,6 +83,7 @@ class RectItem(BaseItem):
         s = self._style
         r = self._local_rect
         painter.save()
+        self.apply_paint_flip(painter)
         if s.fill:
             painter.setBrush(s.brush())
         painter.setPen(s.pen(self.stroke_color()))
@@ -154,7 +165,7 @@ class TextItem(BaseItem):
     _MAX_FONT = 200
 
     def _on_text_changed(self) -> None:
-        """改字号 / 改文本后，边框背景按文字实际尺寸重算（中心与支点不动）。
+        """改字号 / 改文本后，边框背景按文字实际尺寸重算，并按水平对齐锚定。
 
         对照旧 Core ``text_element``：那边是**由宽度反算字号**
         （``calc_font_size`` 逐步试到 boundingRect 高度达标，再由文字宽度反算
@@ -162,6 +173,18 @@ class TextItem(BaseItem):
         只是文字的容器，所以这里按同一份 ``font_for`` 字体量出文字像素尺寸、
         外扩 ``TEXT_PAD_X/Y``，直接作为场景宽高写回 page 的 width / height。
         另外只在显式编辑时触发，加载 / round-trip 完全不碰存量几何。
+
+        ``set_page_size`` 保持中心不动（向四周对称长），这里按对齐方式补一步
+        平移，对照旧 Core ``text_element.anchor_left_edge``：
+
+        * ``left``  —— 钉住文字框**左上角**，多出来的宽高往右下长；
+        * ``right`` —— 钉住**右下角**，往左上长；
+        * ``center``（含存量缺字段兜底）—— 中心不动，即改动前的旧行为。
+
+        锚点取局部矩形的角：中心补偿量是 ``±(新尺寸-旧尺寸)/2``，沿**局部轴**
+        算出后经 ``rotate_xy`` 旋到场景系，所以图元带旋转 / 自定义支点时角点
+        依然钉得住。位移走 ``set_page_center``（支点随中心刚性平移、center_pos
+        / origin_pos 同步写回）；设计态子图元受父级平移锁约束，锚定会跳过。
         """
         wpx, hpx = text_metrics(self.context or "", self._style.font_size,
                                 self._style.font_family)
@@ -171,14 +194,69 @@ class TextItem(BaseItem):
         if "width" not in self._page and "radius_w" not in self._page:
             # 极老的存量记录可能没有尺寸字段，补上矩形口径再让 set_page_size 写
             self._page["width"], self._page["height"] = 0.0, 0.0
+
+        # set_page_size 不改中心 / 支点，先记下旧几何供锚定补偿用。
+        # live_page_pose 实时反读，拖动过（记录未烘焙）也拿得到真实中心。
+        old_cx, old_cy, angle = self.live_page_pose()[:3]
+        old_w, old_h = self._w_scene, self._h_scene
+
         # 抑制反向联动：这次是「字号 / 文字 -> 边框」，别再让 set_page_size
         # 把刚设的字号按新边框反算回去。
         prev = self._text_resizing
         self._text_resizing = True
         try:
             self.set_page_size(w, h)
+            align = self._style.text_align  # Style.from_dict 已 normalize 过
+            if align == "center":
+                pass
+            else:
+                # set_page_size 已把新尺寸落到 _w_scene/_h_scene，用实际值算差，
+                # 万一内部有 clamp 也不会跟补偿位移错位。
+                dw = (self._w_scene - old_w) / 2.0
+                dh = (self._h_scene - old_h) / 2.0
+                if abs(dw) >= 1e-9 or abs(dh) >= 1e-9:
+                    # 局部位移 → 场景位移（rotate_xy 与 setRotation 同为 y 向下
+                    # 正角顺时针口径），带旋转的文本角点也钉得住。
+                    sdx, sdy = rotate_xy(dw, dh, 0.0, 0.0, angle)
+                    if align == "left":
+                        # 钉左上：中心往右下挪半份尺寸差
+                        self.set_page_center(old_cx + sdx, old_cy + sdy)
+                    elif align == "right":
+                        # 钉右下：中心往左上挪半份尺寸差
+                        self.set_page_center(old_cx - sdx, old_cy - sdy)
         finally:
             self._text_resizing = prev
+
+    def _ensure_text_fits(self) -> None:
+        """运行态文本变化后的阈值扩框：**只扩不缩、只改几何、不写 ``_page``**。
+
+        运行态 tag 绑定刷新 context 走 ``apply_binding``，那条路径刻意不写
+        ``_page``（保住 JSON round-trip 与 sceneRect 一致），因此不会触发
+        ``_on_text_changed``。文字变长时会溢出命中区 / 选中框，这里在实测
+        尺寸超出当前容器时把几何撑大：
+
+        * 目标尺寸 = ``text_metrics`` + ``TEXT_PAD``，与 ``_on_text_changed``
+          完全同口径（同一份字体度量、同一组内边距）；
+        * 仅当宽或高任一维**超出**才动作，两维都取 ``max(目标, 当前)`` —— 只增
+          不减，文本在两个值间跳变时包围盒不会逐帧抖；
+        * 以中心为锚点（局部矩形恒以原点为中心），与 ``set_page_size`` 一致，
+          扩框后中心与支点都不动；
+        * 只动 ``_w_scene`` / ``_h_scene`` / ``_local_rect``，不碰 ``_page``、
+          不置脏、不进 undo；reload 后回到设计时尺寸。
+        """
+        wpx, hpx = text_metrics(self.context or "", self._style.font_size,
+                                self._style.font_family)
+        target_w = wpx + 2.0 * TEXT_PAD_X
+        target_h = hpx + 2.0 * TEXT_PAD_Y
+        if (target_w <= self._w_scene + 1e-6
+                and target_h <= self._h_scene + 1e-6):
+            return
+        new_w = max(target_w, self._w_scene)
+        new_h = max(target_h, self._h_scene)
+        self.prepareGeometryChange()
+        self._w_scene, self._h_scene = new_w, new_h
+        self._local_rect = QRectF(-new_w / 2, -new_h / 2, new_w, new_h)
+        self.update()
 
     def _on_size_changed(self, w: float, h: float) -> None:
         """手动改边框 / 拖角 / 组缩放时**反算字号**，让文字始终装得进边框。
@@ -239,6 +317,7 @@ class TextItem(BaseItem):
         s = self._style
         r = self._local_rect
         painter.save()
+        self.apply_paint_flip(painter)
         painter.setFont(font_for(s.font_family, s.font_size, True))
         # 圆角半径就是场景单位（rx / ry 同值），各自夹在对应边的一半以内。
         # 属性面板给 text 提供了「圆角」输入框，这里必须真的读到它。
@@ -289,6 +368,8 @@ class TextItem(BaseItem):
 class ImageItem(BaseItem):
     TYPE = "image"
 
+    
+
     def __init__(self, record) -> None:
         super().__init__(record)
         self._pixmap = _load_pixmap(self.image_path)
@@ -300,6 +381,7 @@ class ImageItem(BaseItem):
         s = self._style
         r = self._local_rect
         painter.save()
+        self.apply_paint_flip(painter)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         highlight = self.isSelected() or self._hover
@@ -307,7 +389,14 @@ class ImageItem(BaseItem):
             painter.setPen(dashed_pen_for(HOVER_COLOR))
             painter.drawRect(r)
         if self._pixmap is not None and not self._pixmap.isNull():
+
             painter.drawPixmap(r.toRect(), self._pixmap)
+        else:
+            path =os.path.abspath(os.path.join(
+                    os.path.dirname(__file__),  "Core", "img",
+                    "item_graphicsView.svg"))
+            
+            painter.drawPixmap(r.toRect(),load_svg(path,r.toRect().size()) )
         painter.restore()
         if not highlight:
             _selection_overlay(painter, self)
@@ -326,6 +415,7 @@ class CheckboxItem(RectItem):
         if short <= 4.0:
             return
         painter.save()
+        self.apply_paint_flip(painter)
         painter.setPen(self._style.pen(self.stroke_color(), max(2.0, short * 0.12)))
         path = QPainterPath(QPointF(-r.width() * 0.28, r.height() * 0.02))
         path.lineTo(QPointF(-r.width() * 0.06, -r.height() * 0.22))
@@ -351,7 +441,10 @@ class WidgetItem(RectItem):
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         super().paint(painter, option, widget)
+        painter.save()
+        self.apply_paint_flip(painter)
         paint_variant(painter, self._local_rect, self._page)
+        painter.restore()
 
     def draw_step(self, points: list[QPointF], preview: QPointF | None) -> bool:
         if points:
@@ -398,6 +491,7 @@ class GroupItem(BaseItem):
             QPointF(r.right(), r.bottom()), QPointF(r.left(), r.bottom()),
         ]
         painter.save()
+        self.apply_paint_flip(painter)
         painter.setPen(dashed_pen_for(
             HOVER_COLOR if (self.isSelected() or self._hover) else self._style.stroke
         ))
@@ -558,6 +652,16 @@ class _PointBasedItem(BaseItem):
                              pivot=None) -> None:
         """把缩放后的 page 顶点写回几何（子类按各自存储格式覆写）。"""
         self.set_page_vertices(points, center=center, pivot=pivot)
+
+    def mirror_geometry(self, axis: str) -> bool:
+        """顶点类的几何镜像由场景层 ``flip_selected`` 统一以负缩放完成。
+
+        场景层对整批图元（含各自子树）做一次绕共同中心的仿射反射
+        ``F(p)=C+(p-C)·(sx,sy)``，已经按各类的存储格式翻好顶点 / 端点 /
+        贝塞尔控制点。这里返回 False 表示「没有 flip 字段要切」，避免重复翻
+        转；顶点类也不存 flip_h / flip_v——形状镜像全在顶点表里。
+        """
+        return False
 
     def _local_points(self) -> list[QPointF]:
         """局部顶点（场景坐标，相对可视中心）。路径类按 ``_path_local`` 覆写。"""

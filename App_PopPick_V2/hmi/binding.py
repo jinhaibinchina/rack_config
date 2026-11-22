@@ -92,7 +92,7 @@ class HmiClient(QObject):
         self.catalog = catalog
         self.endpoint = endpoint or catalog.endpoint
         self._mgr = OpcUaManager(
-            OpcConfig(endpoint=self.endpoint, user=user, password=password),
+            OpcConfig(endpoint=self.endpoint, user=user, password=password,publish_period_ms=100),
             parent=self,
         )
         self._mgr.node_changed.connect(self.tag_changed)
@@ -157,7 +157,7 @@ class HmiPagesHost(QObject):
     def __init__(self, scene_manager, *, mapping: dict[str, str] | None = None,
                  catalog: TagCatalog | None = None, endpoint: str = "",
                  user: str = "", password: str = "", demo: bool = False,
-                 active_only: bool = True, flush_ms: int = 100,
+                 active_only: bool = True, flush_ms: int = 50,
                  static_background: bool = True,
                  page_size: Any = PAGE_PIXEL_SIZE,
                  static_policy: Any = None,
@@ -560,7 +560,7 @@ def attach_hmi_pages(scene_manager, *, parent: QObject | None = None,
                      mapping: dict[str, str] | None = None,
                      catalog: TagCatalog | None = None, endpoint: str = "",
                      user: str = "", password: str = "", demo: bool = False,
-                     active_only: bool = True, flush_ms: int = 100,
+                     active_only: bool = True, flush_ms: int = 20,
                      static_background: bool = True,
                      page_size: Any = PAGE_PIXEL_SIZE,
                      static_policy: Any = None,

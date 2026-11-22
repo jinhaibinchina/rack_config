@@ -9,7 +9,7 @@ from PySide6.QtGui import QCloseEvent,QIcon
 
 from App_RackConfig_V2.plc_window import ConfigWindow ,WindowContainer
 from common.com.snap7 import PLCManager,DataBroker
-
+from PySide6.QtWidgets import QDialog
 
 
 # 主窗口类
@@ -94,17 +94,39 @@ class TabbedPlcWidget(QWidget):
         plc_mgr = PLCManager(ip=ip_addr, rack=0, slot=1)
         if plc_mgr.connect():
             self._existed_ips.add(ip_addr)
-        # else:
-        #     return
+
+            serial_num = plc_mgr.client.get_cpu_info().SerialNumber
+        else:
+            serial_num = b'abc'
+            pass
+            # return
         data_broker = DataBroker(plc_mgr)
         tab_name = ip_addr
-        tab = WindowContainer(plc_mgr,data_broker,serialNumber)
+        tab = WindowContainer(plc_mgr,data_broker,serial_num.decode('utf-8'))
         tab.name_update.connect(self.renameCurrentTab)
+
+        tab.ask_close_tab.connect(self.handle_version_unpassed)
         
         index = self.tab_widget.addTab(tab, tab_name)
         self.tab_widget.setCurrentIndex(index)
 
-        
+    def close_current_tab(self):
+        idx = self.tab_widget.currentIndex()
+        if idx != -1:
+            self.on_tabWidget_tabCloseRequested(idx)
+
+    
+    def handle_version_unpassed(self):
+               
+        print("版本低了")
+        QMessageBox.information(
+            None,
+            "通知",
+            "版本过低",
+            QMessageBox.Ok
+        )
+                 
+        self.close_current_tab()
        
     def renameCurrentTab(self,new_name):
         """重命名当前标签页"""
@@ -113,32 +135,6 @@ class TabbedPlcWidget(QWidget):
             
             self.tab_widget.setTabText(current_index, new_name)
 
-
-  
-
-   
-
- 
-  
-
-
-    
-   
-
-          
-
-    
-
-   
-
-   
-
-   
-   
-
-   
-           
-   
 
     @Slot(int)
     def on_tabWidget_currentChanged(self, index: int):

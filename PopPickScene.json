@@ -1,0 +1,1803 @@
+{
+    "sceneRect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.0,
+        "height": 0.0
+    },
+    "items": [
+        {
+            "id": 1,
+            "name": "group_69_箱子00",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -399.931
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -399.931
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 1.0
+        },
+        {
+            "id": 4,
+            "name": "group_69_箱子10",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -328.604
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -328.604
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 2.0
+        },
+        {
+            "id": 5,
+            "name": "group_69_箱子20",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -257.276
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -257.276
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 3.0
+        },
+        {
+            "id": 6,
+            "name": "group_69_箱子30",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -185.948
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -185.948
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 4.0
+        },
+        {
+            "id": 7,
+            "name": "group_69_箱子40",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -114.62
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -114.62
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 5.0
+        },
+        {
+            "id": 8,
+            "name": "group_69_箱子50",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": -43.292
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": -43.292
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 6.0
+        },
+        {
+            "id": 9,
+            "name": "group_69_箱子60",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": 28.036
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": 28.036
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 7.0
+        },
+        {
+            "id": 10,
+            "name": "group_69_箱子70",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": 99.363
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": 99.363
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 8.0
+        },
+        {
+            "id": 11,
+            "name": "group_69_箱子80",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -349.373,
+                "y": 170.691
+            },
+            "origin_pos": {
+                "x": -349.373,
+                "y": 170.691
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 9.0
+        },
+        {
+            "id": 13,
+            "name": "group_69_箱子01",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -400.42
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -400.42
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 11.0
+        },
+        {
+            "id": 14,
+            "name": "group_69_箱子11",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -329.092
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -329.092
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 12.0
+        },
+        {
+            "id": 15,
+            "name": "group_69_箱子21",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -257.764
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -257.764
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 13.0
+        },
+        {
+            "id": 16,
+            "name": "group_69_箱子31",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -186.436
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -186.436
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 14.0
+        },
+        {
+            "id": 17,
+            "name": "group_69_箱子41",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -115.108
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -115.108
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 15.0
+        },
+        {
+            "id": 18,
+            "name": "group_69_箱子51",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": -43.782
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": -43.782
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 16.0
+        },
+        {
+            "id": 19,
+            "name": "group_69_箱子61",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": 27.546
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": 27.546
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 17.0
+        },
+        {
+            "id": 20,
+            "name": "group_69_箱子71",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": 98.874
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": 98.874
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 18.0
+        },
+        {
+            "id": 21,
+            "name": "group_69_箱子81",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -233.427,
+                "y": 170.202
+            },
+            "origin_pos": {
+                "x": -233.427,
+                "y": 170.202
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 19.0
+        },
+        {
+            "id": 23,
+            "name": "group_69_箱子02",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -399.81
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -399.81
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 21.0
+        },
+        {
+            "id": 24,
+            "name": "group_69_箱子12",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -328.482
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -328.482
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 22.0
+        },
+        {
+            "id": 25,
+            "name": "group_69_箱子22",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -257.154
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -257.154
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 23.0
+        },
+        {
+            "id": 26,
+            "name": "group_69_箱子32",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -185.826
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -185.826
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 24.0
+        },
+        {
+            "id": 27,
+            "name": "group_69_箱子42",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -114.498
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -114.498
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 25.0
+        },
+        {
+            "id": 28,
+            "name": "group_69_箱子52",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": -43.172
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": -43.172
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 26.0
+        },
+        {
+            "id": 29,
+            "name": "group_69_箱子62",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": 28.156
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": 28.156
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 27.0
+        },
+        {
+            "id": 30,
+            "name": "group_69_箱子72",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": 99.484
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": 99.484
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 28.0
+        },
+        {
+            "id": 31,
+            "name": "group_69_箱子82",
+            "type": "rect",
+            "parent_id": 69,
+            "children_ids": [],
+            "group_id": 69,
+            "center_pos": {
+                "x": -118.732,
+                "y": 170.812
+            },
+            "origin_pos": {
+                "x": -118.732,
+                "y": 170.812
+            },
+            "width": 89.71460963565424,
+            "height": 54.873007837912745,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 8.0,
+                "font_size": 10
+            },
+            "zValue": 29.0
+        },
+        {
+            "id": 36,
+            "name": "货架3X9_矩形_36",
+            "type": "rect",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "center_pos": {
+                "x": -236.65,
+                "y": -123.159
+            },
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "width": 340.4516836170229,
+            "height": 652.4889172245364,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": false,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 32.0
+        },
+        {
+            "id": 39,
+            "name": "货架3X9_直线_39",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 33.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": 132.396
+            },
+            "end_pos": {
+                "x": -68.156,
+                "y": 132.396
+            },
+            "length": 335.26376685418995,
+            "center_pos": {
+                "x": -235.788,
+                "y": 132.396
+            }
+        },
+        {
+            "id": 40,
+            "name": "货架3X9_直线_39_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 34.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": 58.727
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": 58.727
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": 58.727
+            }
+        },
+        {
+            "id": 41,
+            "name": "货架3X9_直线_39_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 35.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -9.889
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -9.889
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -9.889
+            }
+        },
+        {
+            "id": 42,
+            "name": "货架3X9_直线_39_2_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 36.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -81.365
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -81.365
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -81.365
+            }
+        },
+        {
+            "id": 43,
+            "name": "货架3X9_直线_39_2_2_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 37.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -152.841
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -152.841
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -152.841
+            }
+        },
+        {
+            "id": 44,
+            "name": "货架3X9_直线_39_2_2_2_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 38.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -224.317
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -224.317
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -224.317
+            }
+        },
+        {
+            "id": 45,
+            "name": "货架3X9_直线_39_2_2_2_2_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 39.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -366.521
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -366.521
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -366.521
+            }
+        },
+        {
+            "id": 46,
+            "name": "货架3X9_直线_39_2_2_2_2_2_2_2",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 40.0,
+            "head_pos": {
+                "x": -403.42,
+                "y": -292.014
+            },
+            "end_pos": {
+                "x": -68.155,
+                "y": -292.014
+            },
+            "length": 335.26459958073053,
+            "center_pos": {
+                "x": -235.787,
+                "y": -292.014
+            }
+        },
+        {
+            "id": 47,
+            "name": "货架3X9_直线_47",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 41.0,
+            "head_pos": {
+                "x": -290.151,
+                "y": -447.953
+            },
+            "end_pos": {
+                "x": -290.151,
+                "y": 201.636
+            },
+            "length": 649.5889664813171,
+            "center_pos": {
+                "x": -290.151,
+                "y": -123.159
+            }
+        },
+        {
+            "id": 49,
+            "name": "货架3X9_直线_49",
+            "type": "line",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 5,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 42.0,
+            "head_pos": {
+                "x": -176.254,
+                "y": -449.403
+            },
+            "end_pos": {
+                "x": -176.254,
+                "y": 200.186
+            },
+            "length": 649.5889664813155,
+            "center_pos": {
+                "x": -176.254,
+                "y": -124.609
+            }
+        },
+        {
+            "id": 50,
+            "name": "货架3X9_矩形_50",
+            "type": "rect",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "center_pos": {
+                "x": -404.404,
+                "y": 237.158
+            },
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "width": 8.432900928256217,
+            "height": 71.45993934451118,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#000000",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 43.0
+        },
+        {
+            "id": 51,
+            "name": "货架3X9_矩形_50_2",
+            "type": "rect",
+            "parent_id": 53,
+            "children_ids": [],
+            "group_id": 53,
+            "center_pos": {
+                "x": -69.33,
+                "y": 238.222
+            },
+            "origin_pos": {
+                "x": -234.5,
+                "y": -86.909
+            },
+            "width": 8.432900928256217,
+            "height": 71.45993934451118,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#000000",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 44.0
+        },
+        {
+            "id": 53,
+            "name": "货架3X9",
+            "type": "group",
+            "parent_id": 0,
+            "children_ids": [
+                49,
+                41,
+                51,
+                44,
+                50,
+                36,
+                42,
+                39,
+                43,
+                40,
+                45,
+                46,
+                47
+            ],
+            "group_id": 0,
+            "center_pos": {
+                "x": -236.867,
+                "y": -87.726
+            },
+            "origin_pos": {
+                "x": -236.867,
+                "y": -87.726
+            },
+            "width": 343.50645118107093,
+            "height": 723.3551365909959,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 45.0
+        },
+        {
+            "id": 55,
+            "name": "group_68_矩形_55",
+            "type": "rect",
+            "parent_id": 68,
+            "children_ids": [],
+            "group_id": 68,
+            "center_pos": {
+                "x": -237.684,
+                "y": 92.144
+            },
+            "origin_pos": {
+                "x": -237.684,
+                "y": 92.144
+            },
+            "width": 461.2008414085674,
+            "height": 101.09479483428943,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#0000ff",
+                "strokeWidth": 6,
+                "fill": false,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 5.0,
+                "font_size": 10
+            },
+            "zValue": 46.0
+        },
+        {
+            "id": 57,
+            "name": "group_68_多边形_57",
+            "type": "polygon",
+            "parent_id": 68,
+            "children_ids": [],
+            "group_id": 68,
+            "center_pos": {
+                "x": -29.799,
+                "y": 208.887
+            },
+            "origin_pos": {
+                "x": -29.799,
+                "y": 208.887
+            },
+            "width": 44.49,
+            "height": 128.69200000000004,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#0000ff",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#0000ff",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 47.0,
+            "vertices": [
+                {
+                    "x": -26.694,
+                    "y": 144.533
+                },
+                {
+                    "x": -7.555,
+                    "y": 144.533
+                },
+                {
+                    "x": -32.168,
+                    "y": 273.225
+                },
+                {
+                    "x": -52.045,
+                    "y": 273.02
+                },
+                {
+                    "x": -52.045,
+                    "y": 273.02
+                }
+            ]
+        },
+        {
+            "id": 61,
+            "name": "group_68_多边形_61",
+            "type": "polygon",
+            "parent_id": 68,
+            "children_ids": [],
+            "group_id": 68,
+            "center_pos": {
+                "x": -442.4,
+                "y": 209.134
+            },
+            "origin_pos": {
+                "x": -442.4,
+                "y": 209.134
+            },
+            "width": 47.722999999999956,
+            "height": 127.261,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#0000ff",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#0000ff",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 49.0,
+            "vertices": [
+                {
+                    "x": -466.268,
+                    "y": 145.499
+                },
+                {
+                    "x": -448.321,
+                    "y": 147.011
+                },
+                {
+                    "x": -418.545,
+                    "y": 272.76
+                },
+                {
+                    "x": -437.637,
+                    "y": 272.41
+                },
+                {
+                    "x": -441.199,
+                    "y": 256.262
+                }
+            ]
+        },
+        {
+            "id": 62,
+            "name": "矩形_62",
+            "type": "rect",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -242.665,
+                "y": -521.002
+            },
+            "origin_pos": {
+                "x": -242.665,
+                "y": -521.002
+            },
+            "width": 501.19393862313143,
+            "height": 8.416997442525883,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": -2.0
+        },
+        {
+            "id": 63,
+            "name": "矩形_63",
+            "type": "rect",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -476.484,
+                "y": -130.007
+            },
+            "origin_pos": {
+                "x": -476.484,
+                "y": -130.007
+            },
+            "width": 34.88885423653845,
+            "height": 810.0250859898844,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#ffff00",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": -1.0
+        },
+        {
+            "id": 67,
+            "name": "矩形_63_2",
+            "type": "rect",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": 4.136,
+                "y": -129.169
+            },
+            "origin_pos": {
+                "x": 4.136,
+                "y": -129.169
+            },
+            "width": 38.78966826705947,
+            "height": 807.3484712383928,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#ffff00",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 0.0
+        },
+        {
+            "id": 68,
+            "name": "group_68",
+            "type": "group",
+            "parent_id": 0,
+            "children_ids": [
+                61,
+                57,
+                55
+            ],
+            "group_id": 0,
+            "center_pos": {
+                "x": -237.684,
+                "y": 157.412
+            },
+            "origin_pos": {
+                "x": -237.684,
+                "y": 157.412
+            },
+            "width": 461.2008414085674,
+            "height": 231.63052166823047,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 60.0
+        },
+        {
+            "id": 69,
+            "name": "group_69",
+            "type": "group",
+            "parent_id": 0,
+            "children_ids": [
+                1,
+                16,
+                27,
+                18,
+                15,
+                9,
+                25,
+                17,
+                20,
+                19,
+                31,
+                6,
+                30,
+                13,
+                10,
+                11,
+                26,
+                21,
+                7,
+                8,
+                28,
+                14,
+                5,
+                23,
+                4,
+                24,
+                29
+            ],
+            "group_id": 0,
+            "center_pos": {
+                "x": -234.052,
+                "y": -114.804
+            },
+            "origin_pos": {
+                "x": -234.052,
+                "y": -114.804
+            },
+            "width": 320.35565717365483,
+            "height": 626.1059473038667,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 30.0
+        },
+        {
+            "id": 70,
+            "name": "直线_70",
+            "type": "line",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "origin_pos": {
+                "x": -237.056,
+                "y": 275.048
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 53.0,
+            "head_pos": {
+                "x": -598.692,
+                "y": 280.108
+            },
+            "end_pos": {
+                "x": 118.507,
+                "y": 280.108
+            },
+            "length": 717.1989226625622,
+            "center_pos": {
+                "x": -237.056,
+                "y": 275.048
+            }
+        },
+        {
+            "id": 71,
+            "name": "Z轴",
+            "type": "rect",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -235.914,
+                "y": -151.355
+            },
+            "origin_pos": {
+                "x": -235.914,
+                "y": -151.355
+            },
+            "width": 528.7032633056762,
+            "height": 15.865398272189141,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#ffff00",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10,
+                "fill_style": "dense5"
+            },
+            "zValue": 54.0
+        },
+        {
+            "id": 76,
+            "name": "X轴",
+            "type": "path",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -233.699,
+                "y": -168.351
+            },
+            "origin_pos": {
+                "x": -233.699,
+                "y": -168.351
+            },
+            "width": 109.17599999999999,
+            "height": 29.799000000000007,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#ffff00",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10,
+                "fill_style": "dense2"
+            },
+            "zValue": 58.0,
+            "path_segments": [
+                {
+                    "kind": "move",
+                    "x": -284.527,
+                    "y": -157.951
+                },
+                {
+                    "kind": "line",
+                    "x": -182.871,
+                    "y": -157.951
+                },
+                {
+                    "kind": "line",
+                    "x": -182.871,
+                    "y": -183.251
+                },
+                {
+                    "kind": "line",
+                    "x": -179.111,
+                    "y": -183.251
+                },
+                {
+                    "kind": "line",
+                    "x": -179.111,
+                    "y": -154.454
+                },
+                {
+                    "kind": "line",
+                    "x": -180.433,
+                    "y": -154.454
+                },
+                {
+                    "kind": "line",
+                    "x": -180.433,
+                    "y": -153.452
+                },
+                {
+                    "kind": "line",
+                    "x": -285.831,
+                    "y": -153.452
+                },
+                {
+                    "kind": "line",
+                    "x": -285.831,
+                    "y": -153.895
+                },
+                {
+                    "kind": "line",
+                    "x": -288.287,
+                    "y": -153.895
+                },
+                {
+                    "kind": "line",
+                    "x": -288.287,
+                    "y": -182.693
+                },
+                {
+                    "kind": "line",
+                    "x": -284.527,
+                    "y": -182.693
+                },
+                {
+                    "kind": "line",
+                    "x": -284.527,
+                    "y": -157.951
+                }
+            ],
+            "path_fill_rule": "odd_even",
+            "vertices": [
+                {
+                    "x": -284.527,
+                    "y": -157.951,
+                    "move": true
+                },
+                {
+                    "x": -182.871,
+                    "y": -157.951
+                },
+                {
+                    "x": -182.871,
+                    "y": -183.251
+                },
+                {
+                    "x": -179.111,
+                    "y": -183.251
+                },
+                {
+                    "x": -179.111,
+                    "y": -154.454
+                },
+                {
+                    "x": -180.433,
+                    "y": -154.454
+                },
+                {
+                    "x": -180.433,
+                    "y": -153.452
+                },
+                {
+                    "x": -285.831,
+                    "y": -153.452
+                },
+                {
+                    "x": -285.831,
+                    "y": -153.895
+                },
+                {
+                    "x": -288.287,
+                    "y": -153.895
+                },
+                {
+                    "x": -288.287,
+                    "y": -182.693
+                },
+                {
+                    "x": -284.527,
+                    "y": -182.693
+                }
+            ]
+        }
+    ]
+}

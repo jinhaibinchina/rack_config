@@ -45,7 +45,7 @@ if __package__ in (None, ""):
     if _ROOT not in sys.path:
         sys.path.insert(0, _ROOT)
 
-from DesignerV2.CoreQGraphics import GraphicsScene, GraphicsView
+from Designer_V2.CoreQGraphics import GraphicsScene, GraphicsView
 from res.designer_resource_manager import resource_manager as res_mng
 
 from .rack_global_paras_model_v2 import (

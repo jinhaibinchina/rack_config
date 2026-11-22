@@ -27,8 +27,9 @@ class RackHmiConfigModel(QObject):
         self._manager = scene_manager
         self.text : text_element = scene_manager.findItemByName(f"{group_name}")
         self.line1:line_element = scene_manager.findItemByName(f"{group_name}_直线_1")
-        self.line2:line_element = scene_manager.findItemByName(f"{group_name}_直线_2")                                                       
-      
+        self.line2:line_element = scene_manager.findItemByName(f"{group_name}_直线_2")            
+
+
         
 
     def set_text(self, text: str):
@@ -42,7 +43,17 @@ class RackHmiConfigModel(QObject):
             self.line1.change_end_pos(target)
         elif index == 2 and self.line2 is not None:
             self.line2.change_end_pos(target)
+    def move_headpos_of_line(self,index:int, target: QPointF):
+        """移动两条直线的终点坐标"""
+        if index == 1 and self.line1 is not None:
+            self.line1.change_head_pos(target)
+        elif index == 2 and self.line2 is not None:
+            self.line2.change_head_pos(target)
 
+    def move_headpos_of_two_lines(self):
+        self.move_headpos_of_line(1,self.text.get_scene_topRight())                                           
+        self.move_headpos_of_line(2,self.text.get_scene_topRight())        
+    
     def hide_all(self):
         """隐藏所有图元"""
         if self.text is not None:

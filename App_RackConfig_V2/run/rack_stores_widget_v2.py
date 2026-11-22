@@ -210,7 +210,7 @@ class RackStoresWindowV2(QWidget):
 
             model = self.rack_hmi_config_models[index]
             model.set_text(key)
-
+            model.move_headpos_of_two_lines()
             try:
                 rack_no_A, rack_no_B = value
             except (TypeError, ValueError):

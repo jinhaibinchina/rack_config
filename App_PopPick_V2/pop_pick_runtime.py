@@ -51,8 +51,8 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
-from DesignerV2.CoreQGraphics.runtime import RuntimeStage
-from DesignerV2.CoreQGraphics.runtime.widgets import ControlProvider
+from Designer_V2.CoreQGraphics.runtime import RuntimeStage
+from Designer_V2.CoreQGraphics.runtime.widgets import ControlProvider
 
 from . import pop_pick_config as cfg
 from .background_fitter import BackgroundFitter

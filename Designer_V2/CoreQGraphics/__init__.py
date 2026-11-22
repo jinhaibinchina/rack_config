@@ -177,6 +177,12 @@ UI 外壳在子包 ``DesignerV2.CoreQGraphics.ui``：属性面板 / 工具箱 / 
   ``BaseItem._on_text_changed`` 是空 hook，``TextItem`` 覆写后调
   ``set_page_size``，中心与支点都不动。**加载 / 撤销重建绝不重算**，否则
   page_1 的 1618 图元对拍和 JSON round-trip 零改动会立刻失效。
+* 运行态 tag 绑定刷新文本（``RuntimeElement.apply_binding('context', ...)``）
+  是**第四条独立路径**：直接写 ``TextItem.context``、刻意不碰 ``_page``，
+  因此不走 ``_on_text_changed``。当文字实测尺寸超出当前容器时由
+  ``TextItem._ensure_text_fits`` 扩框——**阈值触发、只扩不缩、只改 Qt 几何
+  不写 page**：避免逐帧抖动，同时保住运行时 sceneRect 与设计时一致、
+  JSON round-trip 零改动；reload 后回到设计时尺寸。
 * 布局页 W/H、拖角手柄、组缩放、``+`` / ``-`` 快捷键都会**反向反算字号**，
   即「双向联动」。``BaseItem.set_page_size`` / ``resize_by`` 成功后调
   ``_on_size_changed`` 空 hook，``TextItem`` 覆写后按新视口边框二分找出

@@ -266,8 +266,14 @@ class GraphicsScene(QGraphicsScene):
         os.makedirs(out_dir, exist_ok=True)
         with open(target, "w", encoding="utf-8") as f:
             json.dump(header, f, ensure_ascii=False, indent=4)
-        for item in self.index.by_id.values():
-            item.mark_clean()
+        # page_data() 里 _geo_dirty 的图元是用实时变换重算出的临时记录落盘的，
+        # _page 仍留旧坐标。把这份「真正写盘的记录」回写给图元再清脏，否则
+        # 下一次保存走 to_page_record 的未编辑分支会回退到旧坐标，出现「同一
+        # 场景存两次内容不同」（关窗保存 / 工具栏保存先后调用时就会暴露）。
+        by_id = {int(rec.get("id", 0)): rec
+                 for rec in header.get("items", ()) if isinstance(rec, dict)}
+        for iid, item in self.index.by_id.items():
+            item.mark_clean(by_id.get(int(iid)))
         self.mark_saved()
         return header
 
@@ -1633,6 +1639,56 @@ class GraphicsScene(QGraphicsScene):
             self._capture_subtree(self.selected_items()),
             (float(offset[0]), float(offset[1])))
 
+    def flip_selected(self, axis: str) -> int:
+        """把选中图元绕**共同中心**做镜像（``axis`` = ``h`` 水平 / ``v`` 垂直）。
+
+        共同中心取所有选中项 ``page_bounding_rect`` 的联合包围盒中心，与
+        ``align_selected`` 同口径；多选时整批图元（含各自子树）相对位置也一起
+        镜像。组会被展开：选一个组 = 组框 + 组内所有成员一起翻。
+
+        实现分两步：
+
+        1. 对整批目标做**一次**仿射反射 ``F(p)=C+(p-C)·(sx,sy)``（负缩放），
+           复用 ``_scale_subtree`` 抑制父子双重传播。顶点类翻顶点 / 控制点，
+           矩形类与组按同一变换搬走中心 / 支点 / 位置（尺寸取绝对值不变），
+           所以组内成员的**相对位置也镜像**；
+        2. 再给矩形类 / 组切 ``flip_h`` / ``flip_v`` 字段，让文字左右颠倒、
+           图片真翻。顶点类形状已在顶点表里翻好，无需 flip 字段。
+
+        锁定 / 受保护图元不参与（与缩放、旋转同一套 ``editable_pose`` 门控）；
+        共同中心仍把锁定项算进基准，与对齐一致。返回改动图元个数。
+        """
+        all_sel = self.selected_items()
+        if not all_sel:
+            return 0
+        union = QRectF()
+        for it in all_sel:
+            union = union.united(it.page_bounding_rect())
+        center = union.center()
+        ax, ay = center.x(), center.y()
+
+        # 锁定门控 + 展开子树（组连成员一起翻）+ 去重
+        targets: list[BaseItem] = []
+        seen: set[int] = set()
+        for it in self.editable_pose(all_sel):
+            for t in [it] + self.index.descendants(it.item_id):
+                if t.item_id not in seen:
+                    seen.add(t.item_id)
+                    targets.append(t)
+        if not targets:
+            return 0
+
+        sx, sy = (-1.0, 1.0) if axis == "h" else (1.0, -1.0)
+        # 一次反射：几何 + 位置 + 组内相对位置全部按 F(p) 镜像
+        self._scale_subtree(targets, (ax, ay), sx, sy)
+        # 内容翻转：顶点类 no-op，矩形类 / 组切 flip 字段
+        for it in targets:
+            it.mirror_geometry(axis)
+
+        self.geometryChanged.emit(None)
+        self.emit_items_changed([it.item_id for it in targets])
+        return len(targets)
+
     def set_item_z(self, items, mode: str) -> None:
         """``front`` / ``back`` / ``raise`` / ``lower``。"""
         zs = [it.zValue() for it in self.all_items()]
@@ -1688,6 +1744,8 @@ class GraphicsScene(QGraphicsScene):
     def distribute_selected(self, horizontal: bool = True) -> None:
         # 锁定项仍占位（决定首尾与步长），但自己不会被挪动。
         all_sel = self.selected_items()
+        all = [it for it in all_sel if it.parent_item() is None ]
+        all_sel = all
         if len(all_sel) < 3:
             return
         key = (lambda it: it.page_center()[0]) if horizontal else (lambda it: it.page_center()[1])

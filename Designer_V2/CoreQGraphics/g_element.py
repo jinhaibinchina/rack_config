@@ -113,6 +113,11 @@ class BaseItem(QGraphicsItem):
         self.context = record.get("context", "")
         self.checked = bool(record.get("checked", False))
         self.image_path = record.get("image_path", "")
+        # 水平 / 垂直镜像：矩形类（text/image/checkbox/widget）靠 paint 时的
+        # QTransform 翻转内容；缺省 False，且只在显式打开时写字段，存量页面
+        # 不补键，round-trip 零改动。顶点类把镜像烘焙进顶点，不读这两个字段。
+        self.flip_h = bool(record.get("flip_h", False))
+        self.flip_v = bool(record.get("flip_v", False))
 
         self.setZValue(float(self._z_original))
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
@@ -434,6 +439,40 @@ class BaseItem(QGraphicsItem):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         """默认不画；子类覆写。"""
 
+    # ------------------------------------------------------------------
+    # 镜像（对称反转）：矩形类走 paint 变换，顶点类覆写 mirror_geometry
+    # ------------------------------------------------------------------
+    def apply_paint_flip(self, painter) -> None:
+        """在 ``painter.save()`` 之后调用：按 flip_h / flip_v 镜像局部坐标系。
+
+        局部原点就是图元可视中心，所以 ``scale(-1, 1)`` / ``scale(1, -1)``
+        天然是「绕自身中心」的镜像。矩形外形对称，翻了看不出差别；文字 /
+        图片 / 勾选勾这类有方向的内容会真正左右或上下颠倒。需在对应的
+        ``paint`` 里成对 ``save()`` / ``restore()`` 使用。
+        """
+        if self.flip_h:
+            painter.scale(-1.0, 1.0)
+        if self.flip_v:
+            painter.scale(1.0, -1.0)
+
+    def mirror_geometry(self, axis: str) -> bool:
+        """绕自身中心镜像几何；基类（矩形类）只切 flip 标志，返回是否改动。
+
+        顶点类覆写为翻顶点 / 端点 / 控制点（并同步中心、支点），翻完视觉与
+        吸附点都跟着变，无需 flip 字段。矩形类外形对称，镜像只影响内容，
+        因此这里切 ``flip_h`` / ``flip_v``，由 ``apply_paint_flip`` 落实。
+        """
+        key = "flip_v" if axis == "v" else "flip_h"
+        new = not getattr(self, key)
+        setattr(self, key, new)
+        if new:
+            self.set_page_field(key, True)
+        else:
+            self._page.pop(key, None)
+            self._dirty = True
+            self.update()
+        return True
+
     def hoverEnterEvent(self, event) -> None:
         self._hover = True
         self.update()
@@ -499,7 +538,21 @@ class BaseItem(QGraphicsItem):
         out["zValue"] = self.zValue()
         return out
 
-    def mark_clean(self) -> None:
+    def mark_clean(self, record: dict | None = None) -> None:
+        """落盘后收尾：清脏标记，并可选地把**本次真正写盘的几何**回写 ``_page``。
+
+        ``to_page_record()`` 在 ``_geo_dirty`` 时是用 Qt 实时变换重算出一份临时
+        out 给落盘用的，``_page`` 本身还留着旧坐标。若这里只清标志不同步，
+        下一次 ``to_page_record()`` 走「未编辑」分支直接 ``deepcopy(_page)``，
+        就把上一盘刚写的新坐标回退成旧值——表现为「同一状态连存两次，落盘
+        内容不一样」（拖动后先存一次、再存一次即可复现）。传入 ``record``
+        时用它的几何字段把 ``_page`` 对齐到磁盘，后续保存不再抖。
+        """
+        if record and self._geo_dirty:
+            for key in ("center_pos", "origin_pos", "rotate", "zValue",
+                        "width", "height", "radius_w", "radius_h"):
+                if key in record:
+                    self._page[key] = copy.deepcopy(record[key])
         self._dirty = False
         self._geo_dirty = False
 
@@ -953,7 +1006,10 @@ class BaseItem(QGraphicsItem):
         prev = self._suppress_propagate
         self._suppress_propagate = True
         try:
-            self.set_page_size(w * sx, h * sy)
+            # 尺寸取绝对值：镜像会传 sx / sy = -1，负宽高没有意义；正常的组
+            # resize 传正数，abs 对其无影响。位置 / 支点仍按带符号的 f() 搬，
+            # 所以负缩放时图元绕 anchor 反射、尺寸保持不变。
+            self.set_page_size(abs(w * sx), abs(h * sy))
             ncx, ncy = f(cx, cy)
             nox, noy = f(ox, oy)
             self._apply_pose(ncx, ncy, angle, nox, noy)

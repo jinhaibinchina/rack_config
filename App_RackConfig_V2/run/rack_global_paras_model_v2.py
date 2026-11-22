@@ -26,11 +26,17 @@ from PySide6.QtWidgets import QCheckBox, QSpinBox, QWidget
 from common.com.snap7 import PLCManager
 from snap7.util import get_int, set_int
 
+from global_config import global_cfg
+
 # 三个勾选框：(模型属性名, 图元名, DB41 字节偏移)
 CHECKBOX_BINDINGS: tuple[tuple[str, str, int], ...] = (
     ("membrane_alarm", "屏蔽膜卷号报警", 0),
     ("material_ng_alarm", "屏蔽物料状态NG报警", 2),
     ("park_while_idle", "非运行状态下仍响应泊车", 4),
+
+    ("a",          "自检无实料时自动清除物料信息",14),
+    ("b",          "放宽小AGV取料条件",10),
+    ("c",          "允许仓位旋钮操作气缸",12),
 )
 # 两个仓位编号：(模型属性名, 图元名, DB41 字节偏移)
 SPINBOX_BINDINGS: tuple[tuple[str, str, int], ...] = (
@@ -39,7 +45,7 @@ SPINBOX_BINDINGS: tuple[tuple[str, str, int], ...] = (
 )
 # 仓位编号允许 -1（未指定）到 9（旧实现同样写死这两个界）
 SLOT_NO_RANGE = (-1, 9)
-DB41_MIN_LEN = 10
+DB41_MIN_LEN = 16
 
 
 class RackGlobalParasModelV2(QObject):
@@ -55,6 +61,23 @@ class RackGlobalParasModelV2(QObject):
         self.spinboxes: dict[str, QSpinBox] = {}
         self._linked: list[tuple[object, object]] = []
         self.bind()
+
+        if not global_cfg.is_logged_in:
+            for _,ck in self.checkboxes.items():
+                ck.setEnabled(False)
+            for _,sp in self.spinboxes.items():
+                sp.setEnabled(False)
+
+    def on_login_success(self):
+        for _,ck in self.checkboxes.items():
+            ck.setEnabled(True)
+        for _,sp in self.spinboxes.items():
+            sp.setEnabled(True)
+    def on_logout(self):
+        for _,ck in self.checkboxes.items():
+            ck.setEnabled(False)
+        for _,sp in self.spinboxes.items():
+            sp.setEnabled(False)
 
     # ------------------------------------------------------------------
     # 绑定

@@ -54,7 +54,7 @@ if __package__ in (None, ""):
     if _ROOT not in sys.path:
         sys.path.insert(0, _ROOT)
 
-from DesignerV2.CoreQGraphics import GraphicsScene, GraphicsView   # noqa: E402
+from Designer_V2.CoreQGraphics import GraphicsScene, GraphicsView   # noqa: E402
 
 
 def _color_text(color) -> str:
@@ -182,6 +182,8 @@ class base_element(QObject):
 
     def get_scene_topLeft(self) -> QPointF:
         return self._item.page_bounding_rect().topLeft()
+    def get_scene_topRight(self) -> QPointF:
+        return self._item.page_bounding_rect().topRight()
 
     def get_scene_head_pos(self) -> QPointF:
         return self.get_scene_topLeft()
@@ -218,6 +220,11 @@ class base_element(QObject):
             return
         setter(self.get_scene_head_pos(), QPointF(pos))
 
+    def change_head_pos(self, pos: QPointF) -> None:
+        setter = getattr(self._item, "set_page_head_end", None)
+        if setter is None:
+            return
+        setter(QPointF(pos),self.get_scene_end_pos())
     # ------------------------------------------------------------------
     # 颜色 / 填充（映射到新场景的 Style）
     # ------------------------------------------------------------------

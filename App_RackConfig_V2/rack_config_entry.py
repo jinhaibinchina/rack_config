@@ -27,10 +27,12 @@ from App_RackConfig_V2.global_config import global_cfg
 
 from App_RackConfig_V2.rcd_window import RcdWindow
 
+from .add_ip import ip_setup_window
+
 
 DEFAULT_PLC_IP = "192.168.1.100"
 APP_TITLE = "料架PLC配置工具"
-VERSION = "V6.0.0"
+VERSION = "V6.2.0"
 VERSION_INFO = f"版本:{VERSION}\n1,初版\n2,支持冷压1-50，模切1-50，预分切1-50,阴极冷压3+3 1-50\n3"
 
 
@@ -53,6 +55,9 @@ class Panel(QFrame):
         h_layout =QHBoxLayout()
         label = QLabel("设备列表")
         # label.setAlignment(Qt.AlignCenter)
+        self.add_ip_button =QToolButton()
+        self.add_ip_button.setText("＋")
+        self.add_ip_button.clicked.connect(self.open_add_ip_window)
 
         self.update_btn =QToolButton()
         self.update_btn.setArrowType(Qt.ArrowType.NoArrow)
@@ -60,9 +65,11 @@ class Panel(QFrame):
 
         self.update_btn.setIcon( QIcon(res_mng.get_icon_path("link.png")))
         h_layout.addWidget(label)
+        h_layout.addWidget( self.add_ip_button)
         h_layout.addWidget(self.update_btn)
         h_layout.setStretch(0,5)
         h_layout.setStretch(1,1)
+        h_layout.setStretch(2,1)
         self.listWidget = QListWidget()
         self.listWidget.itemDoubleClicked.connect(self.on_item_click)
 
@@ -71,8 +78,8 @@ class Panel(QFrame):
         main_layout.addLayout(h_layout)
         main_layout.addWidget( self.listWidget)
 
-        self.listWidget.addItem(DEFAULT_PLC_IP)
-        self.ip_SerialNumber ={DEFAULT_PLC_IP: b'SerialNumber'}
+        
+        self.ip_SerialNumber = {}
 
         self.setLayout(main_layout)
 
@@ -97,7 +104,11 @@ class Panel(QFrame):
         
         self.update_list_widget(plc_ips)
 
-       
+    def open_add_ip_window(self):
+
+        top_window =ip_setup_window(add_ip_fun= self.listWidget.addItem)
+        
+        top_window.exec()
 
     def update_list_widget(self,ip_adresses:list):
         """更新列表控件显示脚本生成的新数据"""
@@ -109,7 +120,8 @@ class Panel(QFrame):
         
     def on_item_click(self,item:QListWidgetItem):
         if item.text():
-            self.ask_open_tab.emit(item.text(),self.ip_SerialNumber[item.text()].decode('utf-8'))
+            SerialNumber = self.ip_SerialNumber.get(item.text(),b'SerialNumber')
+            self.ask_open_tab.emit(item.text(),SerialNumber.decode('utf-8'))
 
 class RackConfigWindow(LoadMainWindow):
     
@@ -122,7 +134,7 @@ class RackConfigWindow(LoadMainWindow):
         ):
         self.plc_ip = plc_ip
         self.enable_plc = enable_plc
-
+        self.log_context = ''
         ui_file_path = res_mng.get_ui_path('main.ui')
         qss_file     = res_mng.get_ui_path('rcd.qss')
         super().__init__(ui_file_path, qss_file)
@@ -131,6 +143,8 @@ class RackConfigWindow(LoadMainWindow):
         self.setWindowTitle(f"{APP_TITLE} {VERSION}")
         self.setGeometry(100, 100, 1800, 900)
         # self.setFixedSize(900,800)
+
+        global_cfg.set_version(VERSION)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.update_status_bar)

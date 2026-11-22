@@ -1347,7 +1347,7 @@ class Rack:
     @property
     def label_position(self) -> QPointF:
         return (
-            self.machine_label.get_scene_end_pos()
+            self.machine_label.get_scene_head_pos()
             if self.machine_label is not None
             else QPointF(0, 0)
         )

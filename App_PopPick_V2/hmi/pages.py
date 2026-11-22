@@ -372,6 +372,20 @@ class HmiPage(QWidget):
         self.body.add_layout(layout, weight)
 
 
+
+
+# ======================================================================
+# 0. 主页面
+# ======================================================================
+# class MainPage(HmiPage):
+#     PAGE_ID = "main"
+#     TITLE = "主页面"
+#     SUBTITLE = "GVL_HMI · Info / device status / task list / display｜总览与关键操作"
+
+#     def build(self) -> None:
+
+
+        
 # ======================================================================
 # 1. 主监控页面
 # ======================================================================
@@ -1054,6 +1068,7 @@ class ProgramMonitorPage(HmiPage):
 # ======================================================================
 PAGE_CLASSES: tuple[type[HmiPage], ...] = (
     MainMonitorPage,
+
     AxisMonitorPage,
     IoMonitorPage,
     ParameterSettingsPage,

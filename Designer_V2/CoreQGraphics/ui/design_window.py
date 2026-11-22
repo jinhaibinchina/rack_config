@@ -47,7 +47,7 @@ def _default_template_dir(page_path: str) -> str:
         if os.path.basename(pages_dir).lower() == "pages":
             return os.path.dirname(pages_dir)
     return os.path.abspath(os.path.join(
-        os.path.dirname(__file__), "..", "..", "Core", "data.json",
+        os.path.dirname(__file__), "..",  "Core", "data.json",
         "datas", "design"))
 
 
@@ -172,6 +172,8 @@ class DesignerWindow(QMainWindow):
             ("align_top", "顶对齐"), ("align_bottom", "底对齐"),
             ("align_hcenter", "水平居中"), ("align_vcenter", "垂直居中"),
             ("distribute_h", "水平等距"), ("distribute_v", "垂直等距"),
+            ("flip_h", "水平镜像 (左右翻)", "Ctrl+Shift+M"),
+            ("flip_v", "垂直镜像 (上下翻)", "Ctrl+Shift+J"),
             ("z_front", "移到最前"), ("z_raise", "上移一层"),
             ("z_lower", "下移一层"), ("z_back", "移到最后"),
             ("fit", "适应内容", "Ctrl+0"),
@@ -230,6 +232,9 @@ class DesignerWindow(QMainWindow):
                     "align_hcenter", "align_vcenter", "distribute_h", "distribute_v"):
             arrange.addAction(self.actions[key])
         arrange.addSeparator()
+        arrange.addAction(self.actions["flip_h"])
+        arrange.addAction(self.actions["flip_v"])
+        arrange.addSeparator()
         for key in ("z_front", "z_raise", "z_lower", "z_back"):
             arrange.addAction(self.actions[key])
         arrange.addSeparator()
@@ -256,7 +261,7 @@ class DesignerWindow(QMainWindow):
         self.addToolBar(Qt.TopToolBarArea, bar)
         for key in ("open", "save", "undo", "redo", "duplicate", "delete",
                     "group", "ungroup", "align_left", "align_hcenter",
-                    "z_front", "z_back", "fit", "lock"):
+                    "flip_h", "flip_v", "z_front", "z_back", "fit", "lock"):
             bar.addAction(self.actions[key])
         bar.addSeparator()
         bar.addWidget(QLabel("  绘制："))
@@ -362,6 +367,10 @@ class DesignerWindow(QMainWindow):
             self._after_edit()
         elif key == "distribute_v":
             scene.distribute_selected(False)
+            self._after_edit()
+        elif key in ("flip_h", "flip_v"):
+            axis = "h" if key == "flip_h" else "v"
+            scene.flip_selected(axis)
             self._after_edit()
         elif key in ("z_front", "z_back", "z_raise", "z_lower"):
             scene.set_item_z(sel, key[2:])
@@ -831,8 +840,9 @@ class DesignerWindow(QMainWindow):
                             + (" *" if self.scene.is_modified() else ""))
         self._update_history_actions()
         has_sel = bool(self.scene.selected_items())
-        for key in ("delete", "duplicate", "group", "ungroup", "z_front",
-                    "z_back", "z_raise", "z_lower", "lock", "unlock"):
+        for key in ("delete", "duplicate", "group", "ungroup", "flip_h",
+                    "flip_v", "z_front", "z_back", "z_raise", "z_lower",
+                    "lock", "unlock"):
             self.actions[key].setEnabled(has_sel)
         can_capture = self._selected_template_item() is not None
         self.actions["save_template"].setEnabled(can_capture)

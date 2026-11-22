@@ -15,11 +15,11 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -352.4295,
+                "x": -352.78325,
                 "y": -336.71125
             },
             "origin_pos": {
-                "x": -352.4295,
+                "x": -352.78325,
                 "y": -336.71125
             },
             "width": 144.0,
@@ -81,11 +81,11 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -320.4295,
+                "x": -320.78325,
                 "y": -254.25975
             },
             "origin_pos": {
-                "x": -320.4295,
+                "x": -320.78325,
                 "y": -254.25975
             },
             "width": 208.0,
@@ -114,16 +114,16 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -255.34725,
-                "y": -197.029
+                "x": -255.347,
+                "y": 152.971
             },
             "origin_pos": {
-                "x": -255.34725,
-                "y": -197.029
+                "x": -254.043,
+                "y": 500.789
             },
             "width": 101.0,
             "height": 26.0,
-            "rotate": -0.0,
+            "rotate": 0.0,
             "style": {
                 "stroke": "#000000",
                 "strokeWidth": 2,
@@ -132,7 +132,7 @@
                 "opacity": 255,
                 "cornerRadius": 0.0
             },
-            "zValue": 8,
+            "zValue": 8.0,
             "widgetText": "",
             "widgetType": "spinbox",
             "widgetFontSize": 12,
@@ -147,16 +147,16 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -255.7685,
-                "y": -142.5845
+                "x": -255.768,
+                "y": 207.416
             },
             "origin_pos": {
-                "x": -255.7685,
-                "y": -142.5845
+                "x": -253.159,
+                "y": 550.017
             },
             "width": 101.0,
             "height": 26.0,
-            "rotate": -0.0,
+            "rotate": 0.0,
             "style": {
                 "stroke": "#000000",
                 "strokeWidth": 2,
@@ -165,7 +165,7 @@
                 "opacity": 255,
                 "cornerRadius": 0.0
             },
-            "zValue": 9,
+            "zValue": 9.0,
             "widgetText": "",
             "widgetType": "spinbox",
             "widgetFontSize": 12,
@@ -180,16 +180,16 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -369.18025,
-                "y": -197.54825
+                "x": -369.18,
+                "y": 152.452
             },
             "origin_pos": {
-                "x": -369.18025,
-                "y": -197.54825
+                "x": -370.484,
+                "y": 501.575
             },
             "width": 112.0,
             "height": 21.0,
-            "rotate": -0.0,
+            "rotate": 0.0,
             "style": {
                 "stroke": "#000000",
                 "strokeWidth": 2,
@@ -198,7 +198,7 @@
                 "opacity": 255,
                 "cornerRadius": 0.0
             },
-            "zValue": 12,
+            "zValue": 12.0,
             "widgetText": "料仓编号第一位",
             "widgetType": "label",
             "widgetFontSize": 12,
@@ -214,15 +214,15 @@
             "group_id": 0,
             "center_pos": {
                 "x": -369.385,
-                "y": -141.72875
+                "y": 208.271
             },
             "origin_pos": {
                 "x": -369.385,
-                "y": -141.72875
+                "y": 549.568
             },
             "width": 112.0,
             "height": 21.0,
-            "rotate": -0.0,
+            "rotate": 0.0,
             "style": {
                 "stroke": "#000000",
                 "strokeWidth": 2,
@@ -231,7 +231,7 @@
                 "opacity": 255,
                 "cornerRadius": 0.0
             },
-            "zValue": 13,
+            "zValue": 13.0,
             "widgetText": "料仓编号第二位",
             "widgetType": "label",
             "widgetFontSize": 12,
@@ -246,16 +246,16 @@
             "children_ids": [],
             "group_id": 0,
             "center_pos": {
-                "x": -317.99475,
-                "y": 34.966
+                "x": -300.693,
+                "y": 35.058
             },
             "origin_pos": {
-                "x": -317.99475,
-                "y": 34.966
+                "x": -300.693,
+                "y": 35.058
             },
-            "width": 235.42462689134317,
-            "height": 894.7796241008641,
-            "rotate": -0.0,
+            "width": 270.0286088416471,
+            "height": 894.5951164195009,
+            "rotate": 0.0,
             "style": {
                 "stroke": "#000000",
                 "strokeWidth": 0,
@@ -298,6 +298,105 @@
             "widgetFontSize": 14,
             "widgetColor": "#000000",
             "widgetBackground": "#00aaff"
+        },
+        {
+            "id": 17,
+            "name": "放宽小AGV取料条件",
+            "type": "widget",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -320.046,
+                "y": -98.605
+            },
+            "origin_pos": {
+                "x": -318.779,
+                "y": 108.653
+            },
+            "width": 209.47370849214786,
+            "height": 23.414404584434216,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 17.0,
+            "widgetText": "放宽小AGV取料条件",
+            "widgetType": "checkbox",
+            "widgetFontSize": 12,
+            "widgetColor": "#000000",
+            "widgetBackground": "#ffffff"
+        },
+        {
+            "id": 18,
+            "name": "允许仓位旋钮操作气缸",
+            "type": "widget",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -320.046,
+                "y": -185.754
+            },
+            "origin_pos": {
+                "x": -340.489,
+                "y": -151.543
+            },
+            "width": 209.47370849214786,
+            "height": 23.414404584434216,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 18.0,
+            "widgetText": "允许仓位旋钮操作气缸",
+            "widgetType": "checkbox",
+            "widgetFontSize": 12,
+            "widgetColor": "#000000",
+            "widgetBackground": "#ffffff"
+        },
+        {
+            "id": 19,
+            "name": "自检无实料时自动清除物料信息",
+            "type": "widget",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "center_pos": {
+                "x": -320.046,
+                "y": -143.687
+            },
+            "origin_pos": {
+                "x": -348.709,
+                "y": 14.849
+            },
+            "width": 209.47370849214786,
+            "height": 23.414404584434216,
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": false,
+                "fill_color": "#00ff00",
+                "opacity": 255,
+                "cornerRadius": 0.0
+            },
+            "zValue": 19.0,
+            "widgetText": "自检无实料时自动清除物料信息",
+            "widgetType": "checkbox",
+            "widgetFontSize": 12,
+            "widgetColor": "#000000",
+            "widgetBackground": "#ffffff"
         }
     ]
 }

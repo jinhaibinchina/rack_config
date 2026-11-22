@@ -45702,8 +45702,8 @@
                 "x": -2923.863,
                 "y": -1221.393
             },
-            "width": 188.0,
-            "height": 46.44648090805393,
+            "width": 202.875,
+            "height": 55.5,
             "rotate": -0.0,
             "style": {
                 "stroke": "#000000",
@@ -45711,7 +45711,8 @@
                 "fill": false,
                 "fill_color": "#00ff00",
                 "font_size": 27,
-                "opacity": 255
+                "opacity": 255,
+                "font_family": "微软雅黑"
             },
             "context": "  料仓状态  ",
             "zValue": 1677.0
@@ -45740,7 +45741,8 @@
                 "fill": false,
                 "fill_color": "#ff0000",
                 "font_size": 13,
-                "opacity": 255
+                "opacity": 255,
+                "text_align": "left"
             },
             "context": " 文本标签 ",
             "zValue": 1697.0
@@ -45769,7 +45771,8 @@
                 "fill": false,
                 "fill_color": "#00ff00",
                 "font_size": 13,
-                "opacity": 255
+                "opacity": 255,
+                "text_align": "left"
             },
             "context": " 文本标签 ",
             "zValue": 1698.0
@@ -45798,7 +45801,8 @@
                 "fill": false,
                 "fill_color": "#00ff00",
                 "font_size": 13,
-                "opacity": 255
+                "opacity": 255,
+                "text_align": "left"
             },
             "context": " 文本标签 ",
             "zValue": 1699.0
@@ -45889,34 +45893,6 @@
             },
             "context": "  提示信息  ",
             "zValue": 1704.0
-        },
-        {
-            "id": 1609,
-            "name": "HMI1_直线_1",
-            "type": "line",
-            "parent_id": 0,
-            "children_ids": [],
-            "group_id": 0,
-            "head_pos": {
-                "x": -1399.59175,
-                "y": -550.37925
-            },
-            "end_pos": {
-                "x": -1170.2915,
-                "y": -651.4685
-            },
-            "origin_pos": {
-                "x": -1284.9415,
-                "y": -600.924
-            },
-            "style": {
-                "stroke": "#000000",
-                "strokeWidth": 2,
-                "opacity": 255
-            },
-            "rotate": -0.0,
-            "length": 250.5945886395195,
-            "zValue": 1609
         },
         {
             "id": 1610,
@@ -46850,6 +46826,42 @@
             },
             "zValue": 1706.0,
             "context": "缓存料架状态监视"
+        },
+        {
+            "id": 1668,
+            "name": "HMI1_直线_1",
+            "type": "line",
+            "parent_id": 0,
+            "children_ids": [],
+            "group_id": 0,
+            "origin_pos": {
+                "x": -1285.39,
+                "y": -603.417
+            },
+            "rotate": 0.0,
+            "style": {
+                "stroke": "#000000",
+                "strokeWidth": 2,
+                "fill": true,
+                "fill_color": "#919191",
+                "opacity": 255,
+                "cornerRadius": 0.0,
+                "font_size": 10
+            },
+            "zValue": 1707.0,
+            "head_pos": {
+                "x": -1403.29,
+                "y": -550.379
+            },
+            "end_pos": {
+                "x": -1170.777,
+                "y": -653.169
+            },
+            "length": 254.22055923117725,
+            "center_pos": {
+                "x": -1285.39,
+                "y": -603.417
+            }
         }
     ]
 }
