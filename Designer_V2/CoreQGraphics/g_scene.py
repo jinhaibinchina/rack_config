@@ -313,6 +313,22 @@ class GraphicsScene(QGraphicsScene):
             float(r.get("width", 0.0)), float(r.get("height", 0.0)),
         )
 
+    # ------------------------------------------------------------------
+    # 设计态变量表（顶层 variables 字段，图元零污染）
+    # ------------------------------------------------------------------
+    def variables(self) -> dict | None:
+        """页面变量表；没有这个键时返回 ``None``，不补空字段。"""
+        data = self._header.get("variables")
+        return copy.deepcopy(data) if data is not None else None
+
+    def set_variables(self, data: dict | None) -> None:
+        """写入变量表并标脏。只在用户真正编辑变量后调用。"""
+        if data is None:
+            self._header.pop("variables", None)
+        else:
+            self._header["variables"] = copy.deepcopy(data)
+        self.mark_modified()
+
     def set_background(self, color: QColor) -> None:
         self._background_override = QColor(color)
         self.setBackgroundBrush(QBrush(QColor(color)))

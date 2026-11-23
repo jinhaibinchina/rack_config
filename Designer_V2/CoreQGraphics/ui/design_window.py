@@ -1,4 +1,4 @@
-"""CoreQGraphics 设计器外壳：主窗口 + 菜单/工具栏 + 三块 Dock。
+"""CoreQGraphics 设计器外壳：主窗口 + 菜单/工具栏 + 四块 Dock。
 
 与旧 ``DesignWindow`` 的关键差异（刻意为之）：
 * 中央是原生 ``QGraphicsView``，不是每页一个自绘 QWidget 的 QStackedWidget；
@@ -29,11 +29,13 @@ from ..g_scene import (
     GraphicsScene,
 )
 from ..g_view import GraphicsView
+from ..variable_model import count_binding_refs
 from .history import PageHistory
 from .layer_tree import LayerTreeDock
 from .property_panel import PropertyPanel
 from .template_store import TemplateStore
 from .toolbox import ElementToolboxDock
+from .variable_manager import VariableDock
 
 
 def _default_template_dir(page_path: str) -> str:
@@ -53,6 +55,16 @@ def _default_template_dir(page_path: str) -> str:
 
 class DesignerWindow(QMainWindow):
     """可独立运行的设计器窗口。"""
+
+    # 菜单动作 → VariableDock 方法；Dock 只改内存模型，这里统一提交历史
+    _VAR_ACTIONS = {
+        "var_add_group": "add_group",
+        "var_add": "add_variable",
+        "var_delete": "delete_selected",
+        "var_batch": "batch_setup",
+        "var_import": "import_csv",
+        "var_export": "export_csv",
+    }
 
     def __init__(self, page_path: str = "", parent=None,
                  template_dir: str = "") -> None:
@@ -95,10 +107,17 @@ class DesignerWindow(QMainWindow):
         self.property_dock = QDockWidget("属性", self)
         self.property_dock.setObjectName("coreQgPropertyDock")
         self.property_dock.setWidget(self.property_panel)
+        # 变量表是宽表，放底部 tab 与属性面板共用整行宽度；默认收起，
+        # 从「视图 / 变量管理面板」或 Ctrl+Shift+V 打开。
+        self.variables = VariableDock(self)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.layers)
         self.addDockWidget(Qt.RightDockWidgetArea, self.toolbox)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.property_dock)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.variables)
+        self.tabifyDockWidget(self.property_dock, self.variables)
         self.property_dock.setMinimumHeight(240)
+        self.variables.setMinimumHeight(260)
+        self.variables.hide()
 
         self.layers.set_scene(self.scene)
         self.property_panel.set_scene(self.scene)
@@ -110,6 +129,7 @@ class DesignerWindow(QMainWindow):
         self._build_toolbar()
         self._connect_signals()
         self._refresh_template_dock()
+        self._sync_variables_from_scene()
         self._refresh()
 
     # ------------------------------------------------------------------
@@ -200,6 +220,18 @@ class DesignerWindow(QMainWindow):
         self.actions["toggle_rulers"].setToolTip(
             "顶部 / 左侧标视口坐标（固定像素），底部 / 右侧标场景坐标"
             "（随缩放平移实时更新）；数值均保留 1 位小数")
+        # 变量管理：面板开关 + 表操作，全部走 _do 统一分发
+        self._make("toggle_variables", "变量管理面板", "Ctrl+Shift+V",
+                   checkable=True)
+        for key, title, tip in (
+            ("var_add_group", "添加变量组…", "新建一个变量组"),
+            ("var_add", "添加变量", "在当前变量组新增变量"),
+            ("var_delete", "删除所选变量 / 变量组", "删除表中选中行；未选行时删除当前组"),
+            ("var_batch", "批量设置…", "批量修改选中变量的连接与采集参数"),
+            ("var_import", "导入变量 CSV…", "从 CSV 导入变量（同名跳过）"),
+            ("var_export", "导出变量 CSV…", "导出全部变量为 CSV"),
+        ):
+            self._make(key, title).setToolTip(tip)
         self._make("about", "关于…")
         # 标尺只给设计器主窗口打开；GraphicsView 默认关，运行态视图保持关
         self.view.show_rulers = self.actions["toggle_rulers"].isChecked()
@@ -243,8 +275,15 @@ class DesignerWindow(QMainWindow):
         view_menu = bar.addMenu("视图")
         for key in ("fit", "fit_saved", "zoom_in", "zoom_out",
                     "toggle_grid", "toggle_rulers", "toggle_ids",
-                    "toggle_ortho", "run_mode"):
+                    "toggle_ortho", "run_mode", "toggle_variables"):
             view_menu.addAction(self.actions[key])
+
+        variable_menu = bar.addMenu("变量")
+        variable_menu.addAction(self.actions["toggle_variables"])
+        variable_menu.addSeparator()
+        for key in ("var_add_group", "var_add", "var_delete", "var_batch",
+                    "var_import", "var_export"):
+            variable_menu.addAction(self.actions[key])
 
         create = bar.addMenu("新建图元")
         for key in TYPE_LABELS:
@@ -277,7 +316,11 @@ class DesignerWindow(QMainWindow):
     def _connect_signals(self) -> None:
         self.scene.selectionChanged.connect(self._on_selection_changed)
         self.scene.contentChanged.connect(self._refresh)
-        self.property_panel.itemEdited.connect(lambda _item: self._after_edit())
+        self.property_panel.itemEdited.connect(self._on_item_edited)
+        self.variables.variablesChanged.connect(self._on_variables_changed)
+        self.variables.statusMessage.connect(
+            lambda text, ms: self.status_bar.showMessage(text, ms))
+        self.variables.visibilityChanged.connect(self._on_variables_visibility)
         self.toolbox.toolActivated.connect(self._activate_draw_tool)
         self.toolbox.templateActivated.connect(self.add_template_at_view_center)
         self.toolbox.captureGroupRequested.connect(
@@ -317,10 +360,17 @@ class DesignerWindow(QMainWindow):
             self.close()
         elif key == "undo":
             self.history.undo()
+            self._sync_variables_from_scene()
             self._on_selection_changed()
         elif key == "redo":
             self.history.redo()
+            self._sync_variables_from_scene()
             self._on_selection_changed()
+        elif key == "toggle_variables":
+            self.variables.setVisible(self.actions[key].isChecked())
+        elif key in self._VAR_ACTIONS:
+            # 面板自己改内存模型，_on_variables_changed 统一落盘 + 记撤销点
+            getattr(self.variables, self._VAR_ACTIONS[key])()
         elif key == "property":
             # 右键「属性…」：把底部属性面板显示出来并重新绑定当前选中项
             self.property_dock.show()
@@ -444,7 +494,9 @@ class DesignerWindow(QMainWindow):
                 "模板文件与旧设计器共用 toolbox_templates.json。\n"
                 "锁定：Ctrl+L 锁定所选、Ctrl+Shift+U 解锁；锁定图元左下角显示同心圆，\n"
                 "设计模式下不能移动 / 旋转 / 缩放，但可选中、改名、改外观、复制和删除。\n"
-                "不含 PLC / 料仓状态绑定。",
+                "变量管理：Ctrl+Shift+V 打开变量组 / 变量表，支持采集与告警字段、\n"
+                "CSV 导入导出；变量名自动补全到「属性 → 变量 tag」，并显示被引用数。\n"
+                "变量表是设计数据，本设计器不采集实时 PLC / 料仓状态。",
             )
         elif key == "toggle_visible":
             # 隐藏图元 Qt 无法选中，scene.selected_items() 会漏掉它们；回退到
@@ -666,6 +718,40 @@ class DesignerWindow(QMainWindow):
         self._on_selection_changed()
         self._refresh()
 
+    # ------------------------------------------------------------------
+    # 变量管理：内存模型 ↔ 页面顶层字段
+    # ------------------------------------------------------------------
+    def _sync_variable_ui(self) -> None:
+        """把当前变量同步给属性面板补全与「引用」列。"""
+        self.property_panel.set_variable_names(self.variables.variable_names())
+        self.variables.set_reference_counts(
+            count_binding_refs(self.scene.all_items()))
+
+    def _sync_variables_from_scene(self) -> None:
+        """换页 / 撤销 / 重做后从 scene 回灌变量表，不产生撤销点。"""
+        self.variables.set_variables(self.scene.variables())
+        self._sync_variable_ui()
+
+    def _on_variables_changed(self) -> None:
+        """变量表改动：写入 ``_header`` + 标脏 + 记一个撤销点。"""
+        self.scene.set_variables(self.variables.variables_data())
+        self._sync_variable_ui()
+        self._after_edit()
+        self._refresh()
+
+    def _on_variables_visibility(self, visible: bool) -> None:
+        action = self.actions.get("toggle_variables")
+        if action is not None and action.isChecked() != bool(visible):
+            action.blockSignals(True)
+            action.setChecked(bool(visible))
+            action.blockSignals(False)
+
+    def _on_item_edited(self, _item) -> None:
+        """属性面板改了绑定 tag 时刷新变量表引用数，然后记撤销点。"""
+        self.variables.set_reference_counts(
+            count_binding_refs(self.scene.all_items()))
+        self._after_edit()
+
     def _after_edit(self) -> None:
         # 只记撤销点。图层树 / 状态栏的刷新已经由 scene 的细粒度变更广播
         # 在写操作发生的当下做过了；这里再 refresh 一遍会重复重建整棵树
@@ -739,6 +825,7 @@ class DesignerWindow(QMainWindow):
             return
         self.scene.load_page(path)
         self.history.reset()
+        self._sync_variables_from_scene()
         self.view.fit_content()
         self._on_selection_changed()
 

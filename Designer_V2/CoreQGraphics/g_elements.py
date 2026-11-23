@@ -21,7 +21,9 @@ from PySide6.QtGui import (
     QBrush, QColor, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
 )
 
-from .g_element import BaseItem, _page_xy, norm_deg, rotate_xy
+from .g_element import (
+    BaseItem, _page_xy, mirrored_angle, norm_deg, rotate_xy,
+)
 from .g_path import (
     PATH_FILL_RULE_KEY, PATH_SEGMENTS_KEY, fill_rule_value, map_path,
     path_to_segments, path_to_vertices, segments_to_path,
@@ -641,6 +643,10 @@ class _PointBasedItem(BaseItem):
         pts = [QPointF(*f(x, y)) for x, y in self._live_page_points()]
         if len(pts) < 2:
             return
+        # 顶点已按 F() 逐点反射，形状本身是对的；但 rotate 字段记的是「朝向」，
+        # 反射后必须同步取反，否则属性面板角度与存盘 rotate 还停在翻转前。
+        # set_page_vertices 会清 Qt 旋转并把 _baked_angle 写回记录。
+        self._baked_angle = mirrored_angle(self.page_angle(), sx, sy)
         prev = self._suppress_propagate
         self._suppress_propagate = True
         try:
@@ -1431,6 +1437,11 @@ class PathItem(_PointBasedItem):
             # _live_page_path 含尚未烘焙的 Qt 旋转，而 _replace_path 会清零
             # rotation；先把这段角度入账，否则拖角后几何还转着、rotate 却变 0。
             self._account_bake()
+            # 负缩放（flip_selected 的水平 / 竖直镜像）要连朝向一起翻：
+            # 顶点虽已逐点反射、形状是对的，但 rotate 字段还停在翻转前，
+            # 之后再缩放 / 旋转就会按错误朝向记账，曲线看起来「缩放歪了」。
+            # 这条分支覆写了 _PointBasedItem.apply_scale_about，必须自己补。
+            self._baked_angle = mirrored_angle(self._baked_angle, sx, sy)
             self._replace_path(map_path(self._live_page_path(), transform),
                                center=transform(QPointF(cx, cy)).toTuple(),
                                pivot=transform(QPointF(ox, oy)).toTuple())

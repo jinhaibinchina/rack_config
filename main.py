@@ -196,19 +196,19 @@ class Tool:
 
 
 def _make_rack(enable_plc: bool, plc_ip: Optional[str]) -> QMainWindow:
-    from App_RackConfig import RackConfigWindow
+    from App_RackConfig_V2 import RackConfigWindow
 
     return RackConfigWindow(plc_ip=plc_ip or RACK_PLC_IP, enable_plc=enable_plc)
 
 
 def _make_safety(enable_plc: bool, plc_ip: Optional[str]) -> QMainWindow:
-    from App_SafetyCar import SafetyCarWindow
+    from App_SafetyCar_V2 import SafetyCarWindow
 
     return SafetyCarWindow(plc_ip=plc_ip or SAFETY_PLC_IP, enable_plc=enable_plc)
 
 
 def _make_pop_pick(enable_plc: bool, plc_ip: Optional[str]) -> QMainWindow:
-    from App_PopPick import PopPickWindow
+    from App_PopPick_V2 import PopPickWindow
     from res.designer_resource_manager import resource_manager 
 
     return PopPickWindow(scene_path=resource_manager.get_json_path("pop_pick_scene.json") , plc_ip=plc_ip or POPPICK_PLC_IP, enable_plc=enable_plc)

@@ -18,6 +18,7 @@
     modes/design/page_history.py                                -> history.py
     modes/design/design_window_entry.py                         -> design_window.py
     Core/ui/template_store.py                                   -> template_store.py
+    （新增：变量组 / 变量表）                                    -> variable_manager.py
 
 ``property_panel.py`` 复用了 ``Designer.Core.property_widgets``（纯 Qt 控件
 层，零业务耦合），字段绑定按 ``BaseItem`` 重写；其余文件完全独立。
@@ -29,6 +30,7 @@ from .layer_tree import LayerTreeDock
 from .property_panel import PropertyPanel
 from .template_store import TemplateStore, ToolboxTemplate
 from .toolbox import ElementToolboxDock
+from .variable_manager import VariableDock
 
 
 def open_designer(page_path: str = "", template_dir: str = ""):
@@ -43,5 +45,6 @@ def open_designer(page_path: str = "", template_dir: str = ""):
 
 __all__ = [
     "DesignerWindow", "PropertyPanel", "ElementToolboxDock", "LayerTreeDock",
-    "PageHistory", "TemplateStore", "ToolboxTemplate", "open_designer",
+    "VariableDock", "PageHistory", "TemplateStore", "ToolboxTemplate",
+    "open_designer",
 ]

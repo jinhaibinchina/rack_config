@@ -15,8 +15,8 @@ from __future__ import annotations
 from PySide6.QtCore import QFileInfo, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QListWidget, QPushButton, QSplitter, QStackedWidget,
-    QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QComboBox, QCompleter, QFileDialog, QListWidget, QPushButton, QSplitter,
+    QStackedWidget, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 # 纯控件层：与旧属性面板共用，零业务依赖
@@ -80,6 +80,9 @@ class PropertyPanel(QWidget):
         # 字体族同理：文本的「文本内容」/「外观」两页各一个下拉，跨页同步
         self._family_boxes: list = []
         self._last_page: dict[str, str] = {}
+        # 变量管理 Dock 灌进来的变量名，只用于绑定 tag 输入框补全；
+        # 不强制白名单，存量页面里的自由字符串 tag 仍然可用。
+        self._variable_names: list[str] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -113,6 +116,10 @@ class PropertyPanel(QWidget):
         if scene is not None:
             scene.geometryChanged.connect(self.refresh_geometry)
         self.update_for_selected(None)
+
+    def set_variable_names(self, names) -> None:
+        """更新「属性 → 变量 tag」输入框的自动补全候选。"""
+        self._variable_names = sorted({str(n) for n in (names or ()) if str(n)})
 
     def update_for_selected(self, target) -> None:
         namespace = ("scene" if target is None else
@@ -712,6 +719,10 @@ class PropertyPanel(QWidget):
                 tooltip="变量名；外部按同名 key 推值（读），用户操作按同名 key 写出（写）。"
                         "留空表示不绑定")
             tag_edit.setObjectName(f"bindTag_{spec.key}")
+            if self._variable_names:
+                completer = QCompleter(self._variable_names, tag_edit)
+                completer.setCaseSensitivity(Qt.CaseInsensitive)
+                tag_edit.setCompleter(completer)
             tag_edit.editingFinished.connect(
                 lambda e=tag_edit, f=spec.key: self._commit_tag(it, e, f))
 

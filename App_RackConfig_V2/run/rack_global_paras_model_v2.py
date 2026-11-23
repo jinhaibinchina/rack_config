@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QCheckBox, QSpinBox, QWidget
 from common.com.snap7 import PLCManager
 from snap7.util import get_int, set_int
 
-from global_config import global_cfg
+from ..global_config import global_cfg
 
 # 三个勾选框：(模型属性名, 图元名, DB41 字节偏移)
 CHECKBOX_BINDINGS: tuple[tuple[str, str, int], ...] = (

@@ -48,6 +48,25 @@ def norm_deg(deg: float) -> float:
     return d
 
 
+def mirrored_angle(deg: float, sx: float, sy: float) -> float:
+    """仿射反射后的朝向；``flip_selected`` 的负缩放必须同步翻角度。
+
+    ``F(p)=C+(p-C)·(sx,sy)`` 作用在已旋转 ``θ`` 的图元上时，几何真值是
+    ``M·R(θ)``，而 paint 的局部镜像给出 ``R(θ)·M``（``M`` 是带符号缩放），
+    两者相差 ``R(2θ)`` —— 这正是「旋转过的组一翻转，组框与成员就错开」的根因。
+    只有把角度按反射改写，``R(θ')·M`` 才等于 ``M·R(θ)``：
+
+    * 单轴反射（水平或竖直镜像）：``θ' = -θ``；
+    * 双轴反射（180° 旋转）：``θ' = θ + 180°``；
+    * 正比例缩放：角度不变。
+    """
+    if sx < 0 and sy < 0:
+        return norm_deg(float(deg) + 180.0)
+    if sx < 0 or sy < 0:
+        return norm_deg(-float(deg))
+    return float(deg)          # 正比例缩放不动角度，连表示都别改
+
+
 def scene_aabb_of_corners(
     cx: float, cy: float, w: float, h: float, angle_deg: float
 ) -> QRectF:
@@ -1009,10 +1028,13 @@ class BaseItem(QGraphicsItem):
             # 尺寸取绝对值：镜像会传 sx / sy = -1，负宽高没有意义；正常的组
             # resize 传正数，abs 对其无影响。位置 / 支点仍按带符号的 f() 搬，
             # 所以负缩放时图元绕 anchor 反射、尺寸保持不变。
+            # 角度必须跟着反射取反：paint 是在局部坐标里 scale(-1,1)，只翻
+            # 位置不翻角度会让旋转过的组框停在原朝向（与成员脱离）。
+            new_angle = mirrored_angle(angle, sx, sy)
             self.set_page_size(abs(w * sx), abs(h * sy))
             ncx, ncy = f(cx, cy)
             nox, noy = f(ox, oy)
-            self._apply_pose(ncx, ncy, angle, nox, noy)
+            self._apply_pose(ncx, ncy, new_angle, nox, noy)
         finally:
             self._suppress_propagate = prev
 

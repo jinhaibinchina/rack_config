@@ -59,6 +59,7 @@ class ConfigWindow(LoadWidget):
 
     name_update = Signal(str)
     host_selected_change =Signal(int)
+    rack_selected_change =Signal(int)
     update_rcd_window = Signal()
 
     
@@ -481,7 +482,8 @@ class ConfigWindow(LoadWidget):
             self.set_rack_status_text_color(self.rack_status[row][col],SELECTED_COLOR)
             if row!= self.row_last or col!=self.col_last:
                 self.host_selected_change.emit(row+1)
-                print(f'选中主机号{row+1}')
+                self.rack_selected_change.emit(col+1)
+                print(f'选中主机号{row+1}仓位{col+1}')
             self.row_last,self.col_last =row,col
 
     def _set_rack_status_color_safe(self, row: int, col: int, color) -> None:
@@ -1482,15 +1484,15 @@ class Rcd(QListWidget):
     def __init__(self,plc_mgr:PLCManager, parent=None):
         super().__init__(parent)
         self.plc_mgr = plc_mgr
-        self.update_list_widget(4)
+        self.update_list_widget(3)
         
 
     def update_list_widget(self,index):
         """更新列表控件显示脚本生成的新数据"""
         # 清空列表
-        if index == 4:
+        if index == 3:
             self.clear()
-            
+            print("读取日志！！！！！")
             # 只显示脚本生成的新数据（不包含fatherX/dataX格式的数据）
             for i in range(10):
                 # 过滤掉原始数据（fatherX/dataX格式），只显示自定义数据
@@ -1573,14 +1575,19 @@ class WindowContainer(LoadWidget):
         layout.addWidget(w )
         self.ui.tab_5.setLayout(layout)
         rightArea.currentChanged.connect(w.update_list_widget)
-        self._ConfigWindow.update_rcd_window.connect(lambda:w.update_list_widget(4))
+        self._ConfigWindow.update_rcd_window.connect(lambda:w.update_list_widget(3))
         self._rcd =w
+        
+       
+        self._ConfigWindow.rack_selected_change.connect(self.on_rack_selected_change)
 
         datas = self.plc_mgr.read_data(41,0,16, priority=True)
         if datas is None:
             return
         self.rack_global_w.apply_db41(datas)
-        
+    
+    def on_rack_selected_change(self):
+        QTimer.singleShot(500,lambda e=3:self._rcd.update_list_widget(e))
     
 
     def on_host_select_change(self,host_No:int):
