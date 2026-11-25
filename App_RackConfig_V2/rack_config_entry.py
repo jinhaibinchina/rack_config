@@ -10,8 +10,8 @@ from typing import Optional, Sequence, Tuple
 
 
 from PySide6.QtWidgets import QApplication,QWidget, QListWidget, QMessageBox, QFrame, QDialog, QToolButton,QVBoxLayout,QHBoxLayout,QLabel,QListWidgetItem
-from PySide6.QtGui import QIcon,QAction
-from PySide6.QtCore import Qt, QObject, QEvent ,Signal,QTimer
+from PySide6.QtGui import QIcon, QAction, QGuiApplication
+from PySide6.QtCore import Qt, QObject, QEvent, Signal, QTimer, QRect
 
 
 
@@ -26,13 +26,14 @@ from App_RackConfig_V2.login_window import LoginWindow
 from App_RackConfig_V2.global_config import global_cfg
 
 from App_RackConfig_V2.rcd_window import RcdWindow
+from App_RackConfig_V2.rcd_fetch_dialog import RcdFetchDialog
 
 from .add_ip import ip_setup_window
 
 
 DEFAULT_PLC_IP = "192.168.1.100"
 APP_TITLE = "料架PLC配置工具"
-VERSION = "V6.2.0"
+VERSION = "V6.3.1"
 VERSION_INFO = f"版本:{VERSION}\n1,初版\n2,支持冷压1-50，模切1-50，预分切1-50,阴极冷压3+3 1-50\n3"
 
 
@@ -141,7 +142,7 @@ class RackConfigWindow(LoadMainWindow):
         print(ui_file_path)
         # self.setWindowIcon(QIcon('ico/box_1.ico'))  # 设置图标
         self.setWindowTitle(f"{APP_TITLE} {VERSION}")
-        self.setGeometry(100, 100, 1800, 900)
+        self._fit_window_to_screen()
         # self.setFixedSize(900,800)
 
         global_cfg.set_version(VERSION)
@@ -170,6 +171,31 @@ class RackConfigWindow(LoadMainWindow):
         #---------------------------------------------------------------------------------------------------------
 
         self._createMenu()
+
+    def _fit_window_to_screen(self) -> None:
+        """按当前屏幕的可用区域设置初始窗口尺寸并居中。
+
+        原先写死 ``setGeometry(100, 100, 1800, 900)``：小屏（1366×768）
+        会超出屏幕，大屏又偏小。这里保留设计时的 2:1 比例，在
+        ``availableGeometry()``（已扣除任务栏）内取放得下的最大矩形，
+        四周各留 20px。多屏且窗口建在副屏时，可把 ``primaryScreen()``
+        换成 ``QGuiApplication.screenAt(QCursor.pos())``。
+        """
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            self.setGeometry(100, 100, 1800, 900)
+            return
+        avail = screen.availableGeometry()
+        ratio = 1800 / 900
+        max_w = min(1800, max(320, avail.width() - 40))
+        max_h = min(900, max(240, avail.height() - 40))
+        w = min(max_w, max_h * ratio)
+        h = w / ratio
+        self.setGeometry(QRect(
+            avail.x() + (avail.width() - int(w)) // 2,
+            avail.y() + (avail.height() - int(h)) // 2,
+            int(w), int(h),
+        ))
 
     def update_status_bar(self):
 
@@ -200,6 +226,18 @@ class RackConfigWindow(LoadMainWindow):
 
         RCD_menu.addAction(rcd_action)
 
+        fetch_action = QAction("从 PLC 拉取日志", self)
+        fetch_action.setStatusTip("从 PLC 的 Web 服务器下载 RCD 日志到本地归档")
+        fetch_action.triggered.connect(self.slot_fetch_rcd)
+        RCD_menu.addAction(fetch_action)
+
+        # 工具菜单：把独立 OPC UA 浏览器挂进来（非模态，可和本工具并用）
+        tools_menu = menubar.addMenu("工具")
+        opcua_action = QAction("OPC UA 节点浏览器", self)
+        opcua_action.setStatusTip("浏览 PLC 地址空间、读取/订阅变量、导出节点映射")
+        opcua_action.triggered.connect(self.slot_opcua_browser)
+        tools_menu.addAction(opcua_action)
+
         # 帮助菜单
         help_menu = menubar.addMenu("帮助")
         about_action = QAction("关于", self)
@@ -228,6 +266,23 @@ class RackConfigWindow(LoadMainWindow):
             stop_all = getattr(tabbed, "_stop_all_tabs", None)
             if callable(stop_all):
                 stop_all()
+
+        # OPC UA 浏览器也带后台线程，主窗口退出前要让它自己 stop()，
+        # 否则线程没收干净会拖住进程退出。
+        opcua_win = getattr(self, "_opcua_window", None)
+        if opcua_win is not None:
+            try:
+                opcua_win.close()
+            except RuntimeError:
+                pass
+
+        # 日志拉取对话框：关闭时置取消标志，线程退出后不再往已销毁的界面发信号。
+        fetch_dialog = getattr(self, "_rcd_fetch_dialog", None)
+        if fetch_dialog is not None:
+            try:
+                fetch_dialog.close()
+            except RuntimeError:
+                pass
 
         event.accept()  # 接受事件
 
@@ -270,6 +325,47 @@ class RackConfigWindow(LoadMainWindow):
         top_window =RcdWindow()
      
         top_window.exec()
+
+    def slot_fetch_rcd(self):
+        """从 PLC Web 服务器拉取 RCD 日志（非模态，下载在线程池里跑）。"""
+        win = getattr(self, "_rcd_fetch_dialog", None)
+        if win is not None:
+            try:
+                win.show()
+                win.raise_()
+                win.activateWindow()
+                return
+            except RuntimeError:  # 底层 C++ 对象已销毁
+                self._rcd_fetch_dialog = None
+
+        self._rcd_fetch_dialog = RcdFetchDialog(self.plc_ip, parent=self)
+        self._rcd_fetch_dialog.show()
+
+    def slot_opcua_browser(self):
+        """打开 OPC UA 节点浏览器；重复点击只把已有窗口提到前面。"""
+        win = getattr(self, "_opcua_window", None)
+        if win is not None:
+            try:
+                win.show()
+                win.raise_()
+                win.activateWindow()
+                return
+            except RuntimeError:  # 底层 C++ 对象已被销毁
+                self._opcua_window = None
+
+        try:
+            # 延迟导入：启动主界面时不加载 asyncua，缺依赖也不影响本工具。
+            from tools.opcua.opcua_browser_gui import NodeBrowser
+        except ImportError as exc:
+            QMessageBox.warning(
+                self,
+                "OPC UA 工具不可用",
+                f"无法加载 OPC UA 浏览器：{exc}\n请确认已安装 asyncua。",
+            )
+            return
+
+        self._opcua_window = NodeBrowser()
+        self._opcua_window.show()
 
 
 class App(QApplication):

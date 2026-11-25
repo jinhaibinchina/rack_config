@@ -523,6 +523,8 @@ class RuntimeStage(QObject):
                     if isinstance(entry, dict) else spec.apply
                 mode = str((entry or {}).get("mode") or "r") \
                     if isinstance(entry, dict) else "r"
+                ranges = (entry or {}).get("ranges") \
+                    if isinstance(entry, dict) else None
                 norm = {"mode": mode}
 
                 # ---- 读方向 ------------------------------------------
@@ -543,8 +545,8 @@ class RuntimeStage(QObject):
                     else:
                         binding = self.bind_element(
                             tag, iid,
-                            apply=lambda el, v, f=field, a=apply:
-                            el.apply_binding(f, v, a))
+                            apply=lambda el, v, f=field, a=apply, r=ranges:
+                            el.apply_binding(f, v, a, ranges=r))
                     self._page_bindings.append(binding)
                     count += 1
 

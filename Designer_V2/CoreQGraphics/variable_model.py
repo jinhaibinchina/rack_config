@@ -264,6 +264,11 @@ class VariableStore:
     def variable_names(self) -> list[str]:
         return [v["name"] for _, _, v in self.iter_variables() if v["name"]]
 
+    def variable_types(self) -> dict[str, str]:
+        """变量名 → 数据类型；供属性面板按属性过滤绑定候选。"""
+        return {v["name"]: str(v.get("type") or "")
+                for _, _, v in self.iter_variables() if v["name"]}
+
     def iter_variables(self) -> Iterator[tuple[dict, int, dict]]:
         for group in self.groups:
             for index, var in enumerate(group["variables"]):

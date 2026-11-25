@@ -279,6 +279,9 @@ class VariableDock(QDockWidget):
     def variable_names(self) -> list[str]:
         return self.store.variable_names()
 
+    def variable_types(self) -> dict[str, str]:
+        return self.store.variable_types()
+
     def set_reference_counts(self, counts: Counter | dict) -> None:
         self._ref_counts = Counter(counts)
         self._update_ref_column()

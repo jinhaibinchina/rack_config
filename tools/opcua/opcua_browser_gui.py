@@ -76,9 +76,9 @@ from common.com.opcua import (
     is_standard_subtree,
     keep_alive_until_stopped,
 )
-from tools.opcua_json import build_unique_keys, clean_text, dump_json
+from tools.opcua.opcua_json import build_unique_keys, clean_text, dump_json
 
-DEFAULT_ENDPOINT = "opc.tcp://127.0.0.1:48400"
+DEFAULT_ENDPOINT = "opc.tcp://127.0.0.1:4840"
 
 NODE_ROLE = Qt.ItemDataRole.UserRole
 
@@ -291,7 +291,7 @@ class NodeBrowser(QMainWindow):
         detail_form.addRow("当前值", self._d_value)
         right_layout.addWidget(detail_box)
 
-        monitor_box = QGroupBox("监视（订阅推送，双击变量可加入）")
+        monitor_box = QGroupBox("监视（双击变量加入，右键移除）")
         monitor_layout = QVBoxLayout(monitor_box)
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(["名称", "NodeId", "值"])
@@ -307,6 +307,8 @@ class NodeBrowser(QMainWindow):
         self._table.verticalHeader().setVisible(False)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._table.customContextMenuRequested.connect(self._on_monitor_context_menu)
         monitor_layout.addWidget(self._table)
 
         monitor_btns = QHBoxLayout()
@@ -399,6 +401,9 @@ class NodeBrowser(QMainWindow):
         kids = data.get("children") or []
         synthetic = bool(data.get("synthetic"))
         value_text = data.get("text") or _fmt(data.get("value"))
+        if not value_text and data.get("value_error"):
+            # 别留一片空白让人以为工具没干活：服务端拒读的状态码直接显示出来
+            value_text = f"<{data['value_error']}>"
         if synthetic:
             node_id_text = "（结构体成员）"
         else:
@@ -432,6 +437,9 @@ class NodeBrowser(QMainWindow):
         if data.get("struct_error"):
             item.setForeground(2, QColor("#dc2626"))
             item.setToolTip(2, data["struct_error"])
+        elif data.get("value_error"):
+            item.setForeground(2, QColor("#dc2626"))
+            item.setToolTip(2, f"读取 Value 失败: {data['value_error']}")
 
         cls = data.get("node_class", "")
         if cls == "Variable":
@@ -532,6 +540,10 @@ class NodeBrowser(QMainWindow):
             self._d_nodeid.setToolTip(data.get("node_id", ""))
         self._d_class.setText(data.get("node_class", ""))
         self._set_detail_value(data.get("value"), data.get("text"))
+        if data.get("value_error") and data.get("value") is None:
+            err = f"读取失败: {data['value_error']}"
+            self._d_value.setText(f"<{err}>")
+            self._d_value.setToolTip(err)
 
         if data.get("node_class") == "Variable":
             if data.get("synthetic"):
@@ -543,6 +555,7 @@ class NodeBrowser(QMainWindow):
                 with self._busy():
                     vtype = self._mgr.node_type(data["node_id"])
                 self._d_type.setText(vtype or "（读取失败）")
+                self._d_type.setToolTip(data.get("value_error") or "")
                 self._d_access.setText("读写" if data.get("writable") else "只读")
         else:
             self._d_type.setText("—")
@@ -570,7 +583,11 @@ class NodeBrowser(QMainWindow):
         with self._busy():
             value = self._mgr.read(node_id)
         if value is None:
-            self._log(f"读取 {node_id} 失败（节点可能不可读）")
+            detail = self._mgr.last_error or self._current.get("value_error") or ""
+            self._log(
+                f"读取 {node_id} 失败"
+                + (f"：{detail}" if detail else "（节点可能不可读）")
+            )
             return
         self._current["value"] = value
         self._set_detail_value(value)
@@ -653,6 +670,40 @@ class NodeBrowser(QMainWindow):
         self._mgr.unsubscribe_all()
         self._export_btn.setEnabled(False)
         self._log("已清空监视列表")
+
+    def _on_monitor_context_menu(self, pos) -> None:
+        """监视表右键：删单个监视项，或整表清空。"""
+        menu = QMenu(self)
+        item = self._table.itemAt(pos)
+        node_id = ""
+        if item is not None:
+            nid_cell = self._table.item(item.row(), 1)
+            node_id = nid_cell.text() if nid_cell is not None else ""
+        if node_id and node_id in self._monitored:
+            act = QAction("移除监视", self)
+            act.triggered.connect(lambda: self._remove_monitor(node_id))
+            menu.addAction(act)
+            menu.addSeparator()
+        act_clear = QAction("清空监视", self)
+        act_clear.triggered.connect(self._clear_monitor)
+        menu.addAction(act_clear)
+        menu.exec(self._table.viewport().mapToGlobal(pos))
+
+    def _remove_monitor(self, node_id: str) -> None:
+        info = self._monitored.pop(node_id, None)
+        if info is None:
+            return
+        row = info["row"]
+        if 0 <= row < self._table.rowCount():
+            self._table.removeRow(row)
+        # removeRow 会把后面的行往上顶，剩下的行号要跟着修正，
+        # 否则推送回来时会写错单元格。
+        for meta in self._monitored.values():
+            if meta["row"] > row:
+                meta["row"] -= 1
+        self._mgr.unsubscribe([node_id])
+        self._export_btn.setEnabled(bool(self._monitored))
+        self._log(f"已移除监视 {node_id}")
 
     def _on_node_changed(self, key: str, value) -> None:
         info = self._monitored.get(key)

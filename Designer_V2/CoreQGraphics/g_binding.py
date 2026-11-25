@@ -6,8 +6,12 @@
   ``{"context": {"tag": "GVL_HMI.x", "apply": "text"}}``。没有绑定就不写这个
   键，保持「未编辑记录 round-trip 零改动」契约；进 ``_page`` 即自动获得 JSON
   序列化与整页 undo/redo（``PageHistory`` 快照）。
-* **属性白名单**：只放开显示类属性（文本 / 勾选 / 可见 / 样式），几何属性
-  （id、name、center_pos、width…）一律不绑，避免运行态数据推着画面乱跳。
+* **属性白名单**：只放开几个关键显示属性（文本 / 勾选 / 可见性 / 填充 /
+  字号 / 控件文本 / 控件数值），几何属性（id、name、center_pos、width…）
+  一律不绑，避免运行态数据推着画面乱跳。线宽 / 描边色 / 不透明度 / 圆角
+  刻意**不开放**绑定——它们是设计期定稿的外观细节，不参与运行态变量驱动。
+  存量页面里已存在的这四类绑定在运行态不再被应用（``iter_page_bindings``
+  按白名单过滤），属性面板也不再显示对应行；其余绑定行为不变。
 * **双向**：缺省 ``mode="r"``（只读，外部推值 → 画面刷新，向后兼容存量页面）；
   ``mode="rw"`` / ``"w"`` 额外打开反向写——用户在运行态操作 widget 控件或点击
   checkbox 图元时，把新值作为写请求发到 ``TagBus.writeRequested``，由外部业务
@@ -16,6 +20,14 @@
   :meth:`runtime.elements.RuntimeElement.apply_binding`）。
 * **tag 手填字符串**：DesignerV2 刻意不含 PLC / 点位表，tag 是自由字符串，
   外部按同名 key 推给 ``TagBus.update`` / 订阅 ``TagBus.writeRequested`` 即可。
+* **类型约束**：每个可绑定属性声明兼容的变量数据类型
+  （:data:`COMPATIBLE_TYPES`），属性面板的变量下拉只列出兼容类型的变量；
+  手填 tag 仍放行（外部 tag 约定自由），运行态按 apply 兜底转换。
+* **外观变化（颜色动画）**：``appearance`` 绑定不吃外部推的颜色值，而是
+  图元自带「值域 → 前景色(描边) / 背景色(填充)」区间表（存量在绑定条目的
+  ``ranges`` 里，对齐组态软件的「外观变化」动画）。运行态每推一个数值，
+  命中第一个 ``min <= v <= max`` 的区间就套用它两行颜色，不命中保持设计态
+  颜色。Bool 变量退化为 0 / 1 两段区间。
 """
 
 from __future__ import annotations
@@ -37,17 +49,15 @@ class BindableProperty:
     types: tuple[str, ...] | None = None  # 适用图元类型；None 表示全部
 
 
-# 顺序即属性面板的展示顺序。几何属性刻意不在表内。
+# 顺序即属性面板的展示顺序。几何属性刻意不在表内；
+# 线宽 / 描边色 / 不透明度 / 圆角也不开放绑定（见模块 docstring）。
+# fill_color / fill 合并成 appearance「外观变化」：颜色不再由外部直接推值，
+# 改由图元自带的值域区间表驱动（组态软件「外观变化」动画口径）。
 BINDABLE_PROPERTIES: tuple[BindableProperty, ...] = (
     BindableProperty("context", "文本内容", "text", "element", ("text",)),
     BindableProperty("checked", "勾选状态", "bool", "element", ("checkbox",)),
     BindableProperty("visible", "可见性", "bool", "element"),
-    BindableProperty("stroke", "描边色", "color", "element"),
-    BindableProperty("fill_color", "填充色", "color", "element"),
-    BindableProperty("fill", "填充开关", "bool", "element"),
-    BindableProperty("opacity", "不透明度", "number", "element"),
-    BindableProperty("strokeWidth", "线宽", "number", "element"),
-    BindableProperty("cornerRadius", "圆角", "number", "element"),
+    BindableProperty("appearance", "外观变化", "color_anim", "element"),
     BindableProperty("font_size", "字号", "number", "element", ("text",)),
     BindableProperty("widgetText", "控件文本", "text", "control", ("widget",)),
     BindableProperty("widgetValue", "控件数值", "number", "control", ("widget",)),
@@ -55,12 +65,39 @@ BINDABLE_PROPERTIES: tuple[BindableProperty, ...] = (
 
 BY_KEY: dict[str, BindableProperty] = {p.key: p for p in BINDABLE_PROPERTIES}
 
+# ---------------------------------------------------------------------------
+# 变量数据类型约束：属性 → 兼容类型（变量模型 TYPE_CHOICES 口径）
+# ---------------------------------------------------------------------------
+BOOL_TYPES: tuple[str, ...] = ("Bool",)
+NUMERIC_TYPES: tuple[str, ...] = (
+    "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32",
+    "Int64", "UInt64", "Float32", "Float64",
+)
+TEXTUAL_TYPES: tuple[str, ...] = BOOL_TYPES + NUMERIC_TYPES + ("String",)
+
+COMPATIBLE_TYPES: dict[str, frozenset[str]] = {
+    "context": frozenset(TEXTUAL_TYPES),
+    "checked": frozenset(BOOL_TYPES),
+    "visible": frozenset(BOOL_TYPES),
+    "appearance": frozenset(BOOL_TYPES + NUMERIC_TYPES),
+    "font_size": frozenset(NUMERIC_TYPES),
+    "widgetText": frozenset(TEXTUAL_TYPES),
+    "widgetValue": frozenset(NUMERIC_TYPES),
+}
+
+
+def compatible_types(key: str) -> frozenset[str] | None:
+    """某属性兼容的变量类型；不在表内（理论上是几何属性）返回 None。"""
+    return COMPATIBLE_TYPES.get(str(key))
+
+
 # apply 下拉：(内部值, 中文标签)
 APPLY_KINDS: tuple[tuple[str, str], ...] = (
     ("text", "文本"),
     ("bool", "布尔"),
     ("number", "数值"),
     ("color", "颜色"),
+    ("color_anim", "外观变化"),
     ("raw", "原值"),
 )
 APPLY_LABELS: dict[str, str] = dict(APPLY_KINDS)
@@ -87,10 +124,12 @@ def bindables_for(type_name: str) -> list[BindableProperty]:
             if p.types is None or type_name in p.types]
 
 
-def normalize_binding(entry: Any, default_apply: str = "text") -> dict[str, str]:
-    """把一条绑定规格规范成 ``{"tag", "apply", "mode"}``。
+def normalize_binding(entry: Any, default_apply: str = "text") -> dict:
+    """把一条绑定规格规范成 ``{"tag", "apply", "mode"}``（+ 可选 ``ranges``）。
 
     ``mode`` 缺省 ``"r"``（只读），因此存量页面里没有这个键的绑定行为不变。
+    ``appearance`` 绑定的 ``ranges`` 列表原样规范化后透传；其余绑定不带
+    这个键，保持存量记录逐字段 round-trip。
     """
     if isinstance(entry, str):
         return {"tag": entry, "apply": default_apply, "mode": DEFAULT_MODE}
@@ -102,8 +141,69 @@ def normalize_binding(entry: Any, default_apply: str = "text") -> dict[str, str]
         mode = str(entry.get("mode") or "").strip().lower() or DEFAULT_MODE
         if mode not in MODE_LABELS:
             mode = DEFAULT_MODE
-        return {"tag": tag, "apply": apply, "mode": mode}
+        out: dict = {"tag": tag, "apply": apply, "mode": mode}
+        if "ranges" in entry:
+            out["ranges"] = normalize_ranges(entry.get("ranges"))
+        return out
     return {"tag": "", "apply": default_apply, "mode": DEFAULT_MODE}
+
+
+#: 外观变化区间表的字段（值域 → 前景色=描边 / 背景色=填充）。
+RANGE_FIELDS: tuple[str, ...] = ("min", "max", "stroke", "fill_color")
+
+#: 新 appearance 绑定的缺省区间：Bool 变量直接用 0 / 1 两段；
+#: 数值变量把它当起点再改。颜色对齐组态软件常用档（白常态 / 绿告警）。
+DEFAULT_APPEARANCE_RANGES: tuple[dict, ...] = (
+    {"min": 0.0, "max": 0.0, "stroke": "#000000", "fill_color": "#ffffff"},
+    {"min": 1.0, "max": 1.0, "stroke": "#000000", "fill_color": "#339966"},
+)
+
+
+def normalize_ranges(raw: Any) -> list[dict]:
+    """把任意来源的区间表规范成 ``[{min, max, stroke, fill_color}, ...]``。
+
+    非法行（缺数值端点 / 颜色无法识别）直接丢弃，不让脏数据进模型；
+    ``min > max`` 的行交换成闭区间。颜色统一 ``#rrggbb``。
+    """
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            lo = float(item.get("min"))
+            hi = float(item.get("max"))
+        except (TypeError, ValueError):
+            continue
+        if lo > hi:
+            lo, hi = hi, lo
+        out.append({
+            "min": lo,
+            "max": hi,
+            "stroke": _color_text(item.get("stroke")),
+            "fill_color": _color_text(item.get("fill_color")),
+        })
+    return out
+
+
+def match_range(ranges: Any, value: Any) -> dict | None:
+    """取命中值域的第一行（``min <= value <= max``，按表顺序）。
+
+    Bool 先转 0 / 1 再比；无法转数值返回 None。都不命中返回 None，
+    调用方保持现状外观。
+    """
+    if isinstance(value, bool):
+        num = 1.0 if value else 0.0
+    else:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return None
+    for row in normalize_ranges(ranges):
+        if row["min"] <= num <= row["max"]:
+            return row
+    return None
 
 
 def is_readable(norm: dict[str, str]) -> bool:
@@ -129,6 +229,12 @@ def coerce(value: Any, apply: str) -> Any:
             return value.strip().lower() in ("1", "true", "on", "yes")
         return bool(value)
     if apply == "number":
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 0.0
+    if apply == "color_anim":
+        # 外观变化：入参是要进值域表比大小的数值（Bool 转 0/1 由 match_range 管）
         try:
             return float(value)
         except (TypeError, ValueError):

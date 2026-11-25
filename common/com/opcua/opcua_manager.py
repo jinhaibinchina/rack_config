@@ -44,7 +44,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from PySide6.QtCore import QObject, Signal
 
@@ -288,6 +288,15 @@ def _unwrap(val: Any) -> Any:
     return val
 
 
+def _status_text(status: Any) -> str:
+    """StatusCode 打成人能认的样子：``BadNotReadable (0x80130000)``。"""
+    try:
+        name = status.name or "StatusCode"
+        return f"{name} (0x{int(status.value):08X})"
+    except Exception:  # noqa: BLE001
+        return str(status)
+
+
 def _coerce(value: Any, vtype: ua.VariantType) -> Any:
     """按节点的实际 VariantType 收敛 Python 值。
 
@@ -415,12 +424,14 @@ class OpcUaManager(QObject):
 
         self._desired: dict[str, str] = {}       # key -> node_id 字符串
         self._subscribed: dict[str, str] = {}    # 已成功订阅的 key -> node_id
+        self._handles: dict[str, int] = {}       # key -> asyncua MonitoredItemId
         self._nodeid_key: dict[str, str] = {}    # nodeid.to_string() -> key
         self._nodes: dict[str, Any] = {}         # node_id -> Node
         self._vtypes: dict[str, ua.VariantType] = {}
         self._reader: StructureReader | None = None  # 结构体展开（带定义缓存）
         self._last_connected: bool = False
         self._tasks: list[asyncio.Task] = []     # 后台常驻任务，stop 时要取消
+        self._last_error: str = ""               # 最近一次同步读/写的真实异常
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -590,6 +601,7 @@ class OpcUaManager(QObject):
             # （_desired 要保留——那是用户声明的意图，重连后还得按它订阅。）
             with self._lock:
                 self._subscribed.clear()
+                self._handles.clear()
                 self._nodeid_key.clear()
                 self._nodes.clear()
                 self._vtypes.clear()
@@ -649,6 +661,35 @@ class OpcUaManager(QObject):
             self._desired.clear()
         self._run(self._reset_subscription())
 
+    def unsubscribe(self, keys: Iterable[str]) -> None:
+        """取消指定的订阅（GUI 监视表右键"移除监视"走这里）。
+
+        只删这几个 MonitoredItem，**不拆整条 Subscription**——其他监视项照常推送。
+        ``keys`` 就是 :meth:`subscribe` 时用的 key；浏览器里用的是 NodeId 字符串。
+        """
+        handles: list[int] = []
+        with self._lock:
+            for key in keys:
+                self._desired.pop(key, None)
+                self._subscribed.pop(key, None)
+                for nid, owner in list(self._nodeid_key.items()):
+                    if owner == key:
+                        del self._nodeid_key[nid]
+                handle = self._handles.pop(key, None)
+                if isinstance(handle, int):
+                    handles.append(handle)
+        if handles:
+            self._run(self._unsubscribe_async(handles))
+
+    async def _unsubscribe_async(self, handles: list[int]) -> None:
+        sub = self._subscription
+        if sub is None:
+            return
+        try:
+            await sub.unsubscribe(handles)
+        except Exception as exc:  # noqa: BLE001 - 断线途中删不掉也算移除成功
+            self._emit(self.node_error, "", f"取消订阅失败: {exc}")
+
     async def _reset_subscription(self) -> None:
         if self._subscription is not None:
             try:
@@ -658,6 +699,7 @@ class OpcUaManager(QObject):
         self._subscription = None
         with self._lock:
             self._subscribed.clear()
+            self._handles.clear()
             self._nodeid_key.clear()
 
     async def _apply_subscription(self) -> None:
@@ -679,11 +721,16 @@ class OpcUaManager(QObject):
             node = self._node_of(node_id)
             nodes.append(node)
             pairs.append((key, node))
-        await self._subscription.subscribe_data_change(nodes)
+        handles = await self._subscription.subscribe_data_change(nodes)
         with self._lock:
-            for key, node in pairs:
+            for i, (key, node) in enumerate(pairs):
                 self._subscribed[key] = pending[key]
                 self._nodeid_key[node.nodeid.to_string()] = key
+                # 单点取消订阅要用服务端给的 MonitoredItemId；失败的项
+                # 返回的是 StatusCode，不是 int，别塞进 handles。
+                handle = handles[i] if i < len(handles) else None
+                if isinstance(handle, int):
+                    self._handles[key] = handle
         self._emit(self.state_message, f"已订阅 {len(pairs)} 个节点")
 
     def _on_datachange(self, node, val) -> None:
@@ -702,11 +749,18 @@ class OpcUaManager(QObject):
     # ------------------------------------------------------------------
     def read(self, key: str, timeout: float | None = None) -> Any:
         """读一个节点。失败返回 None（不抛，和 snap7 那边一致）。"""
+        self._last_error = ""
         try:
             return self._run(self._read_async(key), timeout)
         except Exception as exc:  # noqa: BLE001
-            self._emit(self.node_error, key, f"读取失败: {exc}")
+            self._last_error = f"{type(exc).__name__}: {exc or '（无消息）'}"
+            self._emit(self.node_error, key, f"读取失败: {self._last_error}")
             return None
+
+    @property
+    def last_error(self) -> str:
+        """最近一次同步读写失败的原始异常，给 GUI 显示，别只说"节点可能不可读"。"""
+        return self._last_error
 
     def write(self, key: str, value: Any, timeout: float | None = None) -> bool:
         """写一个节点，按节点 DataType 自动收敛 Variant 类型。"""
@@ -729,8 +783,27 @@ class OpcUaManager(QObject):
 
     async def _node_type_async(self, node_id: str) -> str:
         node = self._node_of(node_id)
-        vtype = await node.read_data_type_as_variant_type()
-        return vtype.name
+        reader = self._reader_or_new()
+        try:
+            dt_id = await reader.datatype_of(node)
+        except Exception:  # noqa: BLE001 - 拿不到 DataType 就退回 VariantType
+            dt_id = None
+        # 自定义结构体的 DataType 映射不到 VariantType（asyncua 的
+        # read_data_type_as_variant_type 靠沿 supertype 找内建类型，S7 的 UDT
+        # 往往不给这条引用），硬调会抛异常、界面误报"读取失败"。直接报类型名。
+        if dt_id is not None and not is_builtin_datatype(dt_id):
+            try:
+                if await reader.is_structure(dt_id):
+                    return await reader.type_name(dt_id) or dt_id.to_string()
+            except Exception:  # noqa: BLE001 - 定义读不到就继续走 VariantType
+                pass
+        try:
+            vtype = await node.read_data_type_as_variant_type()
+            return vtype.name
+        except Exception:  # noqa: BLE001
+            if dt_id is None:
+                return ""
+            return await reader.type_name(dt_id) or dt_id.to_string()
 
     def read_many(self, keys: list[str], timeout: float | None = None) -> dict[str, Any]:
         """批量读，返回 ``{key: value}``（失败的键不出现在结果里）。"""
@@ -874,7 +947,7 @@ class OpcUaManager(QObject):
     async def _fill_variable_meta(
         self, node_ids: list[ua.NodeId], by_id: dict[str, dict]
     ) -> None:
-        """批量补上变量的当前值和读写权限。失败就只丢值，树结构照常显示。"""
+        """批量补上变量的当前值、读写权限和结构体标记。失败就只丢值，树结构照常显示。"""
         client = self._client
         if client is None:
             return
@@ -891,20 +964,59 @@ class OpcUaManager(QObject):
                 )
             except Exception:  # noqa: BLE001
                 continue
-            for nid, dv, al, ual in zip(part, values, access, user_access):
+            try:
+                # DataType 是类型元信息，和 Value 分开读：整包 UDT 被服务端拒读时
+                # 仍能靠它认出"这是结构体"，保住展开箭头（见下）。
+                datatypes = await client.uaclient.read_attributes(
+                    part, ua.AttributeIds.DataType
+                )
+            except Exception:  # noqa: BLE001 - 读不到就退回只看值的老逻辑
+                datatypes = [None] * len(part)
+            reader = None
+            struct_ids: dict[str, bool] = {}
+            for i, (nid, dv, al, ual) in enumerate(
+                zip(part, values, access, user_access)
+            ):
                 item = by_id.get(nid.to_string())
                 if item is None:
                     continue
                 try:
                     if dv.StatusCode.is_good():
                         item["value"] = _unwrap(dv)
-                except Exception:  # noqa: BLE001
-                    pass
+                    else:
+                        # 把状态码留住：现场 S7 的 HMI 整包 UDT 会被拒读，
+                        # 界面只显示空白时根本没法判断是权限还是报文超限。
+                        item["value_error"] = _status_text(dv.StatusCode)
+                except Exception as exc:  # noqa: BLE001
+                    item["value_error"] = f"{type(exc).__name__}: {exc}"
                 # 值是个 ExtensionObject 就说明是结构体：给它一个展开箭头，
                 # 展开时先试真子节点、再退回解码（见 _browse_async）。
                 if is_struct_value(item["value"]):
                     item["has_children"] = True
                     item["struct"] = True
+                # 值读不到（BadNotReadable / 报文超限 / 整包 UDT 不支持）时，
+                # 光看值会把它当成普通标量。改问 DataTypeDefinition：同一个
+                # UDT 在本批里只查一次，StructureReader 还会跨批缓存定义。
+                dt_raw = datatypes[i] if i < len(datatypes) else None
+                dt_id = _unwrap(dt_raw) if dt_raw is not None else None
+                if isinstance(dt_id, ua.NodeId) and not is_builtin_datatype(dt_id):
+                    key = dt_id.to_string()
+                    if key not in struct_ids:
+                        if reader is None:
+                            reader = self._reader_or_new()
+                        try:
+                            struct_ids[key] = await reader.is_structure(dt_id)
+                        except Exception:  # noqa: BLE001 - 定义读不到就按标量处理
+                            struct_ids[key] = False
+                    if struct_ids[key]:
+                        item["has_children"] = True
+                        item["struct"] = True
+                if item.get("value_error"):
+                    # 连 DataType 都读不到时上面两条路全断。先给个展开箭头，
+                    # 让用户能用 Browse（和读属性无关）去拿真成员节点；
+                    # 展开后若是空，_on_expanded 会自己撤掉箭头。
+                    item["has_children"] = True
+                    item["maybe_struct"] = True
                 # 取交集：AccessLevel 是节点能力，UserAccessLevel 是本次会话
                 # 权限，真实 PLC 上两者可能不同（节点可写但账号只给读）
                 item["writable"] = is_writable(_unwrap(al.Value)) and is_writable(

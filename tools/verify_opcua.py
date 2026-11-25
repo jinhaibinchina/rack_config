@@ -167,6 +167,21 @@ def main() -> int:
     )
     check(ok, "服务端改值后订阅推送到界面（不经本地 read）")
 
+    # --- 6b. 单个取消订阅（GUI 监视表右键"移除监视"）----------------
+    mgr.unsubscribe(["lamp03"])
+    ok = wait_until(app, lambda: "lamp03" not in mgr.debug_state()["subscribed"], 3.0)
+    check(ok, "单点取消后已订阅清单移除 lamp03")
+    check("lamp03" not in mgr.debug_state()["desired"], "单点取消后订阅意图也移除 lamp03")
+    check("lamp03" not in mgr._handles, "单点取消后 MonitoredItem 句柄已释放")
+    received.clear()
+    server.set_value("Lamp03", False)
+    ok = wait_until(app, lambda: len(received) >= 2, 3.0)
+    check(ok and all(k != "lamp03" for k, _ in received),
+          "取消后 lamp03 不再推送，其他节点仍正常")
+    mgr.subscribe({"lamp03": node_ids["lamp03"]})
+    ok = wait_until(app, lambda: "lamp03" in mgr.debug_state()["subscribed"], 3.0)
+    check(ok, "重新 subscribe 可恢复 lamp03")
+
     # 心跳是服务器自己变的，用来验证推送是持续行为而不是一次性
     received.clear()
     ok = wait_until(app, lambda: len([1 for k, _ in received if k == "heartbeat"]) >= 2, 4.0)

@@ -722,8 +722,9 @@ class DesignerWindow(QMainWindow):
     # 变量管理：内存模型 ↔ 页面顶层字段
     # ------------------------------------------------------------------
     def _sync_variable_ui(self) -> None:
-        """把当前变量同步给属性面板补全与「引用」列。"""
-        self.property_panel.set_variable_names(self.variables.variable_names())
+        """把当前变量同步给属性面板候选（名 + 类型）与「引用」列。"""
+        self.property_panel.set_variable_names(self.variables.variable_names(),
+                                               self.variables.variable_types())
         self.variables.set_reference_counts(
             count_binding_refs(self.scene.all_items()))
 

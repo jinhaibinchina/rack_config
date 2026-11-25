@@ -15,8 +15,10 @@ from __future__ import annotations
 from PySide6.QtCore import QFileInfo, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QCompleter, QFileDialog, QListWidget, QPushButton, QSplitter,
-    QStackedWidget, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
+    QListWidget, QPushButton, QSplitter, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 # 纯控件层：与旧属性面板共用，零业务依赖
@@ -38,10 +40,14 @@ from ..g_widgets import (
     WIDGET_DEFAULTS, WIDGET_VARIANTS, WIDGET_VARIANT_LABELS, normalize_variant,
 )
 from ..g_binding import (
-    APPLY_KINDS, MODE_KINDS, WRITABLE_FIELDS, bindables_for,
+    APPLY_KINDS, DEFAULT_APPEARANCE_RANGES, MODE_KINDS, WRITABLE_FIELDS,
+    bindables_for, compatible_types, normalize_ranges,
 )
 
 PAGE_ROLE = Qt.UserRole
+
+#: 外观变化区间表的列（前两项是数值端点，后两项是颜色列）。
+_RANGE_HEADERS: tuple[str, ...] = ("下限", "上限", "前景色(描边)", "背景色(填充)")
 
 
 def _brush_style_icon(key: str, size: int = 16) -> QIcon:
@@ -80,9 +86,19 @@ class PropertyPanel(QWidget):
         # 字体族同理：文本的「文本内容」/「外观」两页各一个下拉，跨页同步
         self._family_boxes: list = []
         self._last_page: dict[str, str] = {}
-        # 变量管理 Dock 灌进来的变量名，只用于绑定 tag 输入框补全；
-        # 不强制白名单，存量页面里的自由字符串 tag 仍然可用。
+        # 变量管理 Dock 灌进来的变量名 / 名→类型表。下拉按属性兼容类型
+        # （COMPATIBLE_TYPES）过滤候选；下拉是可编辑的，手填自由 tag 仍可用，
+        # 存量页面里的自由字符串 tag 也不会被过滤误伤。
         self._variable_names: list[str] = []
+        self._variable_types: dict[str, str] = {}
+        # 最近一次灌入是否带类型信息；带才启用候选过滤（主窗口总会带，
+        # 外部直接调 set_variable_names(names) 不传类型时不过滤）
+        self._type_filter_active = False
+        # 当前绑定页里存活的 (tag 下拉, 属性字段)；变量表改动时由
+        # set_variable_names 原地刷新候选，不必重建整页。
+        self._bind_tag_combos: list = []
+        # 值域表回填 / 增删行时的重入守卫
+        self._updating_ranges = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -117,9 +133,19 @@ class PropertyPanel(QWidget):
             scene.geometryChanged.connect(self.refresh_geometry)
         self.update_for_selected(None)
 
-    def set_variable_names(self, names) -> None:
-        """更新「属性 → 变量 tag」输入框的自动补全候选。"""
+    def set_variable_names(self, names, types=None) -> None:
+        """更新「属性 → 变量 tag」下拉的候选（名 + 类型），原地刷新绑定页。
+
+        刷新时保留每个下拉当前文本：正在输入的 tag、以及不在变量表里的
+        存量自由字符串 tag 都不会丢。``types`` 是 {变量名: 数据类型}，
+        供各属性按兼容类型过滤候选（手填路径不拦）。
+        """
         self._variable_names = sorted({str(n) for n in (names or ()) if str(n)})
+        self._type_filter_active = types is not None
+        if types is not None:
+            self._variable_types = {str(k): str(v) for k, v in types.items()}
+        for combo, field in self._bind_tag_combos:
+            self._fill_tag_combo(combo, combo.currentText().strip(), field)
 
     def update_for_selected(self, target) -> None:
         namespace = ("scene" if target is None else
@@ -130,6 +156,7 @@ class PropertyPanel(QWidget):
         self._pose_widgets.clear()
         self._font_boxes.clear()
         self._family_boxes.clear()
+        self._bind_tag_combos.clear()
         if isinstance(target, (list, tuple)):
             self._build_multi(target)
             self.header.set_object("多", f"{len(target)} 个图元", "多选 · 只做汇总")
@@ -707,6 +734,65 @@ class PropertyPanel(QWidget):
     # ------------------------------------------------------------------
     # 变量绑定页（设计态把图元属性绑到变量 tag；运行态读 / 写双向）
     # ------------------------------------------------------------------
+    def _fill_tag_combo(self, combo: QComboBox, current: str,
+                        field: str = "") -> None:
+        """灌变量候选：第一项「（不绑定）」= 空 tag（清除绑定）。
+
+        按属性兼容类型（COMPATIBLE_TYPES）过滤候选，不兼容的变量不进下拉；
+        当前 tag 不在变量表里时追加成最后一项——存量自由字符串绑定显示
+        真值、也不被变量表改动或类型过滤悄悄清掉。全程 blockSignals。
+        """
+        current = (current or "").strip()
+        allowed = compatible_types(field)
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem("（不绑定）", "")
+            for name in self._variable_names:
+                if allowed is not None and self._type_filter_active \
+                        and self._variable_types.get(name) not in allowed:
+                    continue
+                combo.addItem(name, name)
+            if current and combo.findText(current) < 0:
+                combo.addItem(current, current)
+            combo.setCurrentText(current)
+        finally:
+            combo.blockSignals(False)
+
+    def _make_tag_combo(self, it, spec, current_tag: str) -> QComboBox:
+        """变量下拉：可编辑，候选来自变量管理界面；选变量或手填 tag 都允许。
+
+        候选按该属性的兼容类型过滤（不兼容的变量不列出，手填不受限）。
+        对象名沿用 ``bindTag_<属性>`` 便于自动化定位。提交走两处：
+        从列表点选（activated）与行内编辑失焦 / 回车（lineEdit 的
+        editingFinished），两处都会去重，不会凭空多撤销点。
+        """
+        combo = QComboBox()
+        combo.setObjectName(f"bindTag_{spec.key}")
+        combo.setEditable(True)
+        combo.setInsertPolicy(QComboBox.NoInsert)
+        combo.setMinimumContentsLength(10)
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self._fill_tag_combo(combo, current_tag, spec.key)
+        allowed = compatible_types(spec.key)
+        if allowed is not None:
+            combo.setToolTip(
+                "绑定变量：下拉只列出与该属性兼容的变量类型；"
+                "也可手填任意 tag（外部按同名 key 推值 / 写出）。"
+                "选「（不绑定）」或清空即取消该属性的绑定")
+        else:
+            combo.setToolTip(
+                "绑定变量：下拉列出变量管理界面里的全部变量，可直接点选；"
+                "也可手填任意 tag。选「（不绑定）」或清空即取消该属性的绑定")
+        combo.activated.connect(
+            lambda _i, c=combo, f=spec.key: self._commit_tag(it, c, f))
+        editor = combo.lineEdit()
+        if editor is not None:
+            editor.editingFinished.connect(
+                lambda c=combo, f=spec.key: self._commit_tag(it, c, f))
+        self._bind_tag_combos.append((combo, spec.key))
+        return combo
+
     def _page_bindings(self, it) -> PropertyPage:
         page = PropertyPage()
         card = self._card(page, "属性 → 变量 tag")
@@ -714,17 +800,17 @@ class PropertyPanel(QWidget):
         current = it.bindings()
         for spec in specs:
             row = current.get(spec.key, {})
-            tag_edit = make_line(
-                str(row.get("tag", "")),
-                tooltip="变量名；外部按同名 key 推值（读），用户操作按同名 key 写出（写）。"
-                        "留空表示不绑定")
-            tag_edit.setObjectName(f"bindTag_{spec.key}")
-            if self._variable_names:
-                completer = QCompleter(self._variable_names, tag_edit)
-                completer.setCaseSensitivity(Qt.CaseInsensitive)
-                tag_edit.setCompleter(completer)
-            tag_edit.editingFinished.connect(
-                lambda e=tag_edit, f=spec.key: self._commit_tag(it, e, f))
+            tag_edit = self._make_tag_combo(it, spec, str(row.get("tag", "")))
+
+            if spec.key == "appearance":
+                # 外观变化：值类型恒为「外观变化」、恒只读（无用户写入口），
+                # 不设 apply / mode 下拉；tag 下方挂值域 → 颜色区间表。
+                card.add_row((spec.label, tag_edit))
+                table = self._appearance_table(it, row.get("ranges"),
+                                               bool(row.get("tag")))
+                card.add_widget(self._appearance_bar(it, table))
+                card.add_widget(table)
+                continue
 
             combo = QComboBox()
             combo.setObjectName(f"bindApply_{spec.key}")
@@ -758,15 +844,158 @@ class PropertyPanel(QWidget):
                 card.add_row(("读写方向", mode_combo))
 
         card.add_hint(
+            "变量下拉按各属性的兼容类型过滤候选（如勾选 / 可见性只列 Bool 变量，"
+            "外观变化只列数值型）；下拉可编辑，手填任意 tag 同样有效。")
+        card.add_hint(
+            "外观变化：绑定数值变量后按值域区间查表变色——命中「下限 ≤ 值 ≤ 上限」的"
+            "第一行就套用它的前景色(描边)/背景色(填充)，都不命中保持设计态颜色；"
+            "Bool 变量用 0/1 两段区间。")
+        card.add_hint(
             "读：外部按 tag 推值刷新画面显示，不改写设计数据。写：用户操作 widget 控件或"
             "勾选 checkbox 图元时，把新值作为写请求发给外部（PLC / 数据源），由业务层写设备。")
         card.add_hint(
             "只有控件文本 / 控件数值 / 勾选状态三种属性能打开「读写 / 只写」——它们是运行态"
-            "用户能产生新值的入口；其余属性恒为只读。未填 tag 前值类型与方向置灰。")
+            "用户能产生新值的入口；其余属性恒为只读。未填 tag 前值类型 / 方向 / 区间表置灰。")
         return page
 
-    def _commit_tag(self, it, edit, field: str) -> None:
-        tag = edit.text().strip()
+    # ------------------------------------------------------------------
+    # 外观变化：值域 → 颜色区间表
+    # ------------------------------------------------------------------
+    def _appearance_table(self, it, ranges, enabled: bool) -> QTableWidget:
+        table = QTableWidget()
+        table.setObjectName("bindRanges_appearance")
+        table.setColumnCount(len(_RANGE_HEADERS))
+        table.setHorizontalHeaderLabels(list(_RANGE_HEADERS))
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        table.verticalHeader().setDefaultSectionSize(30)
+        table.verticalHeader().setVisible(False)
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setAlternatingRowColors(True)
+        table.setMinimumHeight(110)
+        table.setMaximumHeight(230)
+        table.setToolTip("值落在「下限 ≤ 值 ≤ 上限」的第一行时，套用该行的"
+                         "前景色(描边)与背景色(填充)；不命中保持设计态颜色")
+        rows = normalize_ranges(ranges) \
+            or [dict(r) for r in DEFAULT_APPEARANCE_RANGES]
+        self._updating_ranges = True
+        try:
+            table.setRowCount(len(rows))
+            for r, row in enumerate(rows):
+                for c, key in enumerate(("min", "max")):
+                    item = QTableWidgetItem(f"{row[key]:g}")
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    table.setItem(r, c, item)
+                for c, key in enumerate(("stroke", "fill_color"), start=2):
+                    cell = ColorField(QColor(row[key]))
+                    cell.colorChanged.connect(
+                        lambda _c, t=table: self._commit_appearance(it, t))
+                    table.setCellWidget(r, c, cell)
+        finally:
+            self._updating_ranges = False
+        table.itemChanged.connect(
+            lambda _i, t=table: self._commit_appearance(it, t))
+        table.setEnabled(enabled)
+        return table
+
+    def _appearance_bar(self, it, table) -> QWidget:
+        bar = QWidget()
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(0, 0, 0, 0)
+        add = QPushButton("＋区间", bar)
+        add.setToolTip("在末尾追加一行区间")
+        add.clicked.connect(lambda: self._add_range_row(it, table))
+        remove = QPushButton("－删除区间", bar)
+        remove.setToolTip("删除表中选中的区间行")
+        remove.clicked.connect(lambda: self._remove_range_rows(it, table))
+        lay.addWidget(add)
+        lay.addWidget(remove)
+        lay.addStretch(1)
+        return bar
+
+    def _add_range_row(self, it, table) -> None:
+        if not it.binding_tag("appearance"):
+            return
+        last_hi = None
+        if table.rowCount():
+            hi_item = table.item(table.rowCount() - 1, 1)
+            try:
+                last_hi = float(hi_item.text()) if hi_item is not None else None
+            except (TypeError, ValueError):
+                last_hi = None
+        lo = (last_hi + 1) if last_hi is not None else 0.0
+        hi = (last_hi + 100) if last_hi is not None else 0.0
+        self._updating_ranges = True
+        try:
+            r = table.rowCount()
+            table.insertRow(r)
+            for c, value in enumerate((lo, hi)):
+                item = QTableWidgetItem(f"{value:g}")
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                table.setItem(r, c, item)
+            for c, color in enumerate(("#000000", "#ffffff"), start=2):
+                cell = ColorField(QColor(color))
+                cell.colorChanged.connect(
+                    lambda _c, t=table: self._commit_appearance(it, t))
+                table.setCellWidget(r, c, cell)
+        finally:
+            self._updating_ranges = False
+        self._commit_appearance(it, table)
+
+    def _remove_range_rows(self, it, table) -> None:
+        rows = sorted({i.row() for i in table.selectedIndexes()}, reverse=True)
+        if not rows:
+            return
+        self._updating_ranges = True
+        try:
+            for r in rows:
+                table.removeRow(r)
+        finally:
+            self._updating_ranges = False
+        self._commit_appearance(it, table)
+
+    def _commit_appearance(self, it, table) -> None:
+        """把区间表内容写进 appearance 绑定；全部非法时不提交、保住编辑现场。"""
+        if self._updating_ranges:
+            return
+        tag = it.binding_tag("appearance")
+        if not tag:
+            return
+        raw = []
+        for r in range(table.rowCount()):
+            lo_item = table.item(r, 0)
+            hi_item = table.item(r, 1)
+            if lo_item is None or hi_item is None:
+                continue
+            fg = table.cellWidget(r, 2)
+            bg = table.cellWidget(r, 3)
+            raw.append({
+                "min": lo_item.text().strip(),
+                "max": hi_item.text().strip(),
+                "stroke": fg.color().name() if fg is not None else "#000000",
+                "fill_color": bg.color().name() if bg is not None else "#ffffff",
+            })
+        norm = normalize_ranges(raw)
+        if raw and (not norm or len(norm) != len(raw)):
+            # 有非法行（端点非数值 / 颜色无法识别）：整次不提交，保住编辑
+            # 现场，等用户改合法；normalize 全空或丢行时也不写半成品
+            return
+        old = it.bindings().get("appearance", {}).get("ranges")
+        if norm != old:
+            self._commit(lambda: it.set_binding(
+                "appearance", tag, apply="color_anim", ranges=norm))
+        if len(norm) != table.rowCount():
+            # 全删空后回退缺省等少数场景：重建页面回显真值
+            QTimer.singleShot(0, lambda: self.update_for_selected(it))
+
+    def _commit_tag(self, it, combo, field: str) -> None:
+        tag = combo.currentText().strip()
+        # 第一项「（不绑定）」的显示文本不是空串：选中它按清除绑定处理
+        if combo.currentIndex() == 0 and not combo.itemData(0):
+            tag = ""
+        if tag == it.binding_tag(field):
+            # 下拉失焦与点选可能各触发一次；tag 没变就不提交，
+            # 避免凭空多一个撤销点 / 脏标记
+            return
         self._commit(lambda: it.set_binding(field, tag))
         # 绑定状态变了（新增 / 清空 tag），重建面板以刷新各下拉可用性
         QTimer.singleShot(0, lambda: self.update_for_selected(it))

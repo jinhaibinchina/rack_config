@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.opcua_json import clean_text, dump_json, restore_escaped  # noqa: E402
+from tools.opcua.opcua_json import clean_text, dump_json, restore_escaped  # noqa: E402
 
 NS = "{http://www.plcopen.org/xml/tc6_0200}"
 DEFAULT_XML = Path("C:/Users/GPD/Desktop/AM521_PopPick_V2.0.0(sim).xml")

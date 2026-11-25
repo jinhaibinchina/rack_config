@@ -280,6 +280,19 @@ class StructureReader:
         self._names[key] = name
         return name
 
+    async def is_structure(self, dt_id: ua.NodeId | None) -> bool:
+        """DataType 是不是结构体——**不依赖变量当前值能不能读**。
+
+        浏览层原先只看读回来的值是不是 ExtensionObject 才给结构体变量加展开
+        箭头：一旦服务端拒绝整包读（S7-1500 的大 UDT 常见），值就是 None，
+        结构变量会退化成一个不可展开、不可细读的死节点。DataTypeDefinition
+        是类型本身的元信息，和值无关，这里直接问它。
+        """
+        if dt_id is None or is_builtin_datatype(dt_id):
+            return False
+        definition = await self._definition(dt_id)
+        return isinstance(definition, ua.StructureDefinition)
+
     async def _definition(self, dt_id: ua.NodeId):
         """读 DataType 的 DataTypeDefinition 属性（带缓存，失败也缓存）。"""
         key = _nid_key(dt_id)

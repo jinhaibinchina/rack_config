@@ -234,8 +234,8 @@ def main() -> int:
 
     # --- 0. JSON 导出的代理项兜底 -------------------------------------
     print("\n[0] surrogateescape 代理项（现场导出崩过 / NodeId 要可逆）")
-    from tools.opcua_browser_gui import _fmt
-    from tools.opcua_json import clean_text, dump_json, restore_escaped
+    from tools.opcua.opcua_browser_gui import _fmt
+    from tools.opcua.opcua_json import clean_text, dump_json, restore_escaped
 
     # \udcb9\udca4 = GBK「工」，asyncua 用 surrogateescape 解出来的低代理
     gbk = "\udcb9\udca4\udcb3\udccc\udcc3\udce8\udcca\udcf6"
@@ -304,6 +304,61 @@ def main() -> int:
     lamp = next((c for c in leaves if c["name"] == "Lamp01"), None)
     check(lamp is not None and lamp["has_children"] is False, "普通 Boolean 变量不可展开")
 
+    # 回归（现场 HMI 那个坑）：Value 被服务端拒读时，仍要靠 DataTypeDefinition
+    # 认出结构体，否则树里没有展开箭头、也走不到真成员节点。
+    if slot:
+        orig_read_attrs = mgr._client.uaclient.read_attributes
+        slot_nid = mgr._node_of(slot["node_id"]).nodeid
+
+        async def _bad_value_read(nodeids, attr):
+            results = await orig_read_attrs(nodeids, attr)
+            if attr == ua.AttributeIds.Value:
+                for i, nid in enumerate(nodeids):
+                    if nid.to_string() == slot_nid.to_string():
+                        results[i] = ua.DataValue(
+                            StatusCode=ua.StatusCode(ua.StatusCodes.BadNotReadable)
+                        )
+            return results
+
+        mgr._client.uaclient.read_attributes = _bad_value_read
+        try:
+            leaves_bad = mgr.browse_children(rack["node_id"]) if rack else []
+        finally:
+            mgr._client.uaclient.read_attributes = orig_read_attrs
+        slot_bad = next((c for c in leaves_bad if c["name"] == "Slot01"), None)
+        check(slot_bad is not None and slot_bad.get("value") is None,
+              "整包值读不到时 value 留空")
+        check(slot_bad is not None and "BadNotReadable" in slot_bad.get("value_error", ""),
+              f"值读失败时留住状态码（实得 {slot_bad.get('value_error') if slot_bad else None}）")
+        check(slot_bad is not None and slot_bad["has_children"] is True
+              and slot_bad.get("struct") is True,
+              "值读不到但 DataType 是结构体时仍标记可展开")
+        type_name = mgr.node_type(slot["node_id"])
+        check(type_name == "RackSlot",
+              f"结构体详情显示 UDT 名而不是 ExtensionObject（实得 {type_name}）")
+
+        # 更狠的一档：DataType 属性也被拒读（现场 HMI 就是这个表现），
+        # 只能靠 Browse 兜底，至少要保住展开箭头让用户去碰真成员节点。
+        async def _bad_value_and_dtype(nodeids, attr):
+            results = await orig_read_attrs(nodeids, attr)
+            if attr in (ua.AttributeIds.Value, ua.AttributeIds.DataType):
+                for i, nid in enumerate(nodeids):
+                    if nid.to_string() == slot_nid.to_string():
+                        results[i] = ua.DataValue(
+                            StatusCode=ua.StatusCode(ua.StatusCodes.BadNotReadable)
+                        )
+            return results
+
+        mgr._client.uaclient.read_attributes = _bad_value_and_dtype
+        try:
+            leaves_worst = mgr.browse_children(rack["node_id"]) if rack else []
+        finally:
+            mgr._client.uaclient.read_attributes = orig_read_attrs
+        slot_worst = next((c for c in leaves_worst if c["name"] == "Slot01"), None)
+        check(slot_worst is not None and slot_worst["has_children"] is True
+              and slot_worst.get("maybe_struct") is True,
+              "DataType 也读不到时仍给展开箭头兜底（Browse 找真成员）")
+
     members = mgr.browse_children(slot["node_id"]) if slot else []
     names = [m["name"] for m in members]
     check(names == ["Index", "Main", "Temps", "Note"], f"成员顺序与定义一致（实得 {names}）")
@@ -345,7 +400,7 @@ def main() -> int:
     check(mgr.read_structure("ns=9;s=NotExist")["error"], "读不存在的节点返回 error 而不是抛异常")
 
     print("\n[4] 界面（离屏）")
-    from tools.opcua_browser_gui import NODE_ROLE, NodeBrowser
+    from tools.opcua.opcua_browser_gui import NODE_ROLE, NodeBrowser
 
     win = NodeBrowser(ENDPOINT)
     win._toggle_connection()
@@ -381,6 +436,21 @@ def main() -> int:
     before = win._table.rowCount()
     win._add_to_monitor(kid_items[0].data(0, NODE_ROLE))
     check(win._table.rowCount() == before, "结构体成员不能加入监视")
+
+    # --- 监视表右键移除单项：行号要修正、底层订阅也要真删 -------------
+    lamp_item = win._items.get(lamp["node_id"])
+    check(lamp_item is not None, "树里能找到 Lamp01")
+    if lamp_item:
+        win._add_to_monitor(lamp_item.data(0, NODE_ROLE))
+    win._add_to_monitor(slot_item.data(0, NODE_ROLE))
+    check(win._table.rowCount() == 2, f"加入两项后监视表 2 行（实得 {win._table.rowCount()}）")
+    win._remove_monitor(lamp["node_id"])
+    check(win._table.rowCount() == 1, "移除一项后表剩 1 行")
+    check(lamp["node_id"] not in win._monitored, "移除项从监视字典删除")
+    check(win._monitored.get(slot["node_id"], {}).get("row") == 0,
+          "剩余监视项行号已修正（推送不会写错单元格）")
+    check(lamp["node_id"] not in win._mgr._desired,
+          "移除项从底层订阅意图里同步删除")
 
     # --- 导出：监视表映射里也要能看到已展开的结构体成员 ---------------
     mapping = win._collect_mapping()

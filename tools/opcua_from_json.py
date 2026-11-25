@@ -51,7 +51,7 @@ from common.com.opcua import (  # noqa: E402
     OpcUaManager,
     keep_alive_until_stopped,
 )
-from tools.opcua_json import (  # noqa: E402
+from tools.opcua.opcua_json import (  # noqa: E402
     build_unique_keys,
     clean_text,
     dump_json,

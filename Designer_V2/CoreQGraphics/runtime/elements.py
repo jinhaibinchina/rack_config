@@ -52,13 +52,15 @@ if __package__ in (None, ""):
         sys.path.insert(0, _ROOT)
 
 try:
-    from ..g_binding import BY_KEY, coerce as _coerce
+    from ..g_binding import BY_KEY, coerce as _coerce, match_range
     from ..g_style import (
         FILL_STYLE_DEFAULT, TEXT_ALIGN_DEFAULT, normalize_brush_style,
         normalize_text_align, parse_color as _parse_color,
     )
 except ImportError:  # 脚本直跑兜底
-    from g_binding import BY_KEY, coerce as _coerce  # type: ignore
+    from g_binding import (  # type: ignore
+        BY_KEY, coerce as _coerce, match_range,
+    )
     from g_style import (  # type: ignore
         FILL_STYLE_DEFAULT, TEXT_ALIGN_DEFAULT, normalize_brush_style,
         normalize_text_align, parse_color as _parse_color,
@@ -614,7 +616,8 @@ class RuntimeElement(QObject):
             it.set_page_field("context", "" if value is None else str(value))
 
     # -- 变量绑定：运行态显示写入（不污染设计数据） --------------------
-    def apply_binding(self, field: str, value: Any, apply: str) -> bool:
+    def apply_binding(self, field: str, value: Any, apply: str,
+                      ranges: Any = None) -> bool:
         """把 tag 值写进**实时显示字段**，不写 ``_page``、不置脏、不进 undo。
 
         这是「设计态绑定 / 运行态单向读」的落点：设计数据（``_page``）只在
@@ -656,6 +659,16 @@ class RuntimeElement(QObject):
             it._style.fill_color = _parse_color(v)
         elif key == "fill":
             it._style.fill = bool(v)
+        elif key == "appearance":
+            # 外观变化：值进区间表（ranges 来自设计态绑定条目），命中第一行
+            # 就套用它前景色(描边)/背景色(填充)；不命中保持设计态颜色。
+            # 只写 _style 实时显示字段，与零污染契约一致。
+            row = match_range(ranges, value)
+            if row is None:
+                return True
+            it._style.stroke = _parse_color(row.get("stroke"))
+            it._style.fill_color = _parse_color(row.get("fill_color"))
+            it._style.fill = True
         elif key == "opacity":
             op = max(0, min(255, int(v)))
             it._style.opacity = op

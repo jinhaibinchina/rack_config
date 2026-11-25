@@ -59,7 +59,7 @@ from asyncua import Client, ua
 # ua.AccessLevel 是位序号而不是位掩码，坑见那边的注释）
 from common.com.opcua import is_standard_subtree, is_writable as _is_writable
 from common.com.opcua.structure import StructureReader, flatten
-from tools.opcua_json import build_unique_keys, dump_json
+from tools.opcua.opcua_json import build_unique_keys, dump_json
 
 
 @dataclass

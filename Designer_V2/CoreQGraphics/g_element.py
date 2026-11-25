@@ -22,7 +22,9 @@ from PySide6.QtGui import QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
 from .g_style import HOVER_COLOR, Style, parse_color
-from .g_binding import BY_KEY, normalize_binding
+from .g_binding import (
+    BY_KEY, DEFAULT_APPEARANCE_RANGES, normalize_binding,
+)
 
 
 def _page_xy(data: dict, key: str, default: float = 0.0) -> tuple[float, float]:
@@ -730,15 +732,18 @@ class BaseItem(QGraphicsItem):
 
     def set_binding(self, field: str, tag: str,
                     apply: str | None = None,
-                    mode: str | None = None) -> None:
+                    mode: str | None = None,
+                    ranges: list[dict] | None = None) -> None:
         """设置一个属性的绑定；``tag`` 为空表示清除该属性。
 
         写进 ``_page['bindings']`` 走 :meth:`set_page_field`，因此自动被
         ``page_data()`` 序列化、被 ``PageHistory`` 快照撤销。清空最后一条时
         整个键被删掉，回到存量记录的原始形态（零改动契约）。
 
-        ``apply`` / ``mode`` 传 ``None`` 时沿用该属性当前的旧值（缺省 mode='r'），
-        这样属性面板单独改方向或值类型不会把另一项重置掉。
+        ``apply`` / ``mode`` / ``ranges`` 传 ``None`` 时沿用该属性当前的旧值
+        （缺省 mode='r'），这样属性面板单独改方向或值类型不会把另一项重置掉。
+        ``appearance`` 绑定的 ``ranges``（值域→颜色表）首次落 tag 且新旧
+        都没有时，补 :data:`g_binding.DEFAULT_APPEARANCE_RANGES` 作起点。
         """
         field = str(field)
         spec = BY_KEY.get(field)
@@ -752,10 +757,15 @@ class BaseItem(QGraphicsItem):
             table.pop(field, None)
         else:
             old = normalize_binding(table.get(field) or {}, spec.apply)
+            if ranges is None and field == "appearance" \
+                    and not old.get("ranges"):
+                ranges = [dict(r) for r in DEFAULT_APPEARANCE_RANGES]
             entry = normalize_binding(
                 {"tag": tag,
                  "apply": apply or old["apply"],
-                 "mode": mode or old["mode"]}, spec.apply)
+                 "mode": mode or old["mode"],
+                 **({"ranges": ranges} if ranges is not None else {})},
+                spec.apply)
             if table.get(field) == entry:
                 return
             table[field] = entry

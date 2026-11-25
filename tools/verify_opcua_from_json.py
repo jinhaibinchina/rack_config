@@ -139,7 +139,7 @@ def main() -> int:
                 os.remove(legacy)
 
         print("\n[5b] 数组点用语义 key，不出现 alarmcode_2")
-        from tools.opcua_json import build_unique_keys
+        from tools.opcua.opcua_json import build_unique_keys
 
         items = [
             ("AlarmCode", f"ns={ns};s=GVL_HMI.Alarms2HMII[{i}].AlarmCode", "")

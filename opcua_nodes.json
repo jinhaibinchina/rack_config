@@ -1,0 +1,33 @@
+{
+  "endpoint": "opc.tcp://177.162.11.1:4840",
+  "count": 4,
+  "nodes": {
+    "主机料架选择": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"主机料架选择\"",
+    "显示_rack_rollertype": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_Rack_RollerType\"",
+    "显示_rack_materialstate": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_Rack_MaterialState\"",
+    "显示_xagvwriting": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_XAGVWriting\""
+  },
+  "detail": [
+    {
+      "key": "主机料架选择",
+      "node_id": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"主机料架选择\"",
+      "name": "主机料架选择"
+    },
+    {
+      "key": "显示_rack_rollertype",
+      "node_id": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_Rack_RollerType\"",
+      "name": "显示_Rack_RollerType"
+    },
+    {
+      "key": "显示_rack_materialstate",
+      "node_id": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_Rack_MaterialState\"",
+      "name": "显示_Rack_MaterialState"
+    },
+    {
+      "key": "显示_xagvwriting",
+      "node_id": "ns=3;s=\"关联-触摸屏1\".\"HMI\".\"显示_XAGVWriting\"",
+      "name": "显示_XAGVWriting"
+    }
+  ],
+  "struct_members": []
+}

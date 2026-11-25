@@ -29,10 +29,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+import sys
+import tempfile
 from typing import NamedTuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QLabel, QLineEdit, QProgressBar, QPushButton,
     QSlider, QSpinBox, QTextEdit, QWidget,
@@ -210,11 +214,92 @@ def _css_color(record: dict, key: str, fallback: str) -> str:
     return color.name() if color.isValid() else fallback
 
 
-def widget_style_sheet(record: dict) -> str:
-    """旧 Core ``_apply_style``：颜色非法回退黑 / 白，字号 pt。
+# ----------------------------------------------------------------------
+# 下拉 / 微调箭头 + 勾选框：随包白色模板 PNG → 按 widgetColor 染色
+# ----------------------------------------------------------------------
+# 历史方案：运行时画 PNG → 调 pyside6-rcc 编 qrc → QResource 注册，样式表用
+# ``:/...``。问题：frozen（PyInstaller）后 sys.executable 是 exe，同目录没有
+# rcc，图标全部退化成方块 / 实心块。现改为：
+#   * 白色模板 PNG 由 tools/gen_widget_icon_templates.py 预生成到
+#     ``res/widget_icons``，V6.2 spec 收整个 res 目录 → 随包；
+#   * 运行时读模板，QPainter CompositionMode_SourceIn 按 widgetColor 染色
+#     （保留 alpha 抗锯齿），写临时 PNG；
+#   * QSS ``image: url(绝对路径)`` 引用——实测这套 Qt 认正斜杠绝对路径，
+#     不认 ``file://`` 前缀，也不认 QSS border 三角技巧 / SVG。
+# 全程纯 Qt，无外部工具依赖，源码态与 frozen 态同一套逻辑。
+_ARROW_DIR = os.path.join(tempfile.gettempdir(), "v2_widget_arrows")
+_ARROW_URLS: dict[tuple[str, str], str] = {}
+_TEMPLATE_KINDS = frozenset(("down", "up", "check"))
 
-    两个新增变体沿用同一套颜色；额外补 ``QProgressBar::chunk`` /
-    ``QSlider`` 的 groove + handle，避免主题把填充块 / 滑块画没。
+
+def _template_dir() -> str:
+    """模板目录：frozen 用 ``_MEIPASS/res``，源码态用项目根 ``res``。"""
+    base = getattr(sys, "_MEIPASS", "") or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(base, "res", "widget_icons")
+
+
+def _tint_template(path: str, color: str) -> QImage:
+    """读白色模板并按 ``color`` 染色，alpha（含抗锯齿半透明）原样保留。"""
+    source = QImage(path).convertToFormat(QImage.Format_ARGB32)
+    image = QImage(source.size(), QImage.Format_ARGB32)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    painter.drawImage(0, 0, source)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(color))
+    painter.end()
+    return image
+
+
+def _icon_resource(color: str, kind: str) -> str:
+    """按颜色+形态缓存，返回染色 PNG 的绝对路径 URL；模板缺失返回空串。
+
+    ``down`` / ``up`` 供下拉与微调箭头，``check`` 供勾选框选中态。颜色取
+    record 的 ``widgetColor``，与 ``paint_variant`` 设计态自绘同色。
+    """
+    if kind not in _TEMPLATE_KINDS:
+        return ""
+    key = (color, kind)
+    if key in _ARROW_URLS:
+        return _ARROW_URLS[key]
+    template = os.path.join(_template_dir(), f"icon_{kind}.png")
+    if not os.path.isfile(template):
+        return ""
+    try:
+        os.makedirs(_ARROW_DIR, exist_ok=True)
+        tag = hashlib.md5(f"{color}|{kind}".encode("utf-8")).hexdigest()[:10]
+        alias = f"icon_{tag}.png"
+        png = os.path.join(_ARROW_DIR, alias)
+        _tint_template(template, color).save(png)
+        # QSS 只认正斜杠绝对路径；file:// 前缀在这套 Qt 上不渲染。
+        url = os.path.abspath(png).replace(os.sep, "/")
+        _ARROW_URLS[key] = url
+        return url
+    except (OSError, ValueError):
+        return ""
+
+
+def _arrow_resource(color: str, direction: str) -> str:
+    """兼容旧调用名：三角箭头资源。"""
+    return _icon_resource(color, direction)
+
+
+def widget_style_sheet(record: dict) -> str:
+    """运行态控件样式：逐变体复刻 :func:`paint_variant` 的设计态外观。
+
+    旧实现只有裸属性 ``color / background-color / font-size``：QSS 里裸属性
+    优先级低于控件类型的默认样式，于是运行态丢掉了设计态的彩色描边，
+    下拉 / 微调按钮、勾选框、进度条文字、滑块配色也全跟着系统主题走。
+    这里改为**每个变体一条具体选择器**，至少保证两态在以下方面一致：
+
+    * 边框：设计态用 ``widgetColor`` 画 2px 实框，运行态同色同宽；
+    * 底色 / 文字色 / 字号 / 字体族：与设计态同源字段；
+    * 变体特征：按钮立体边、下拉三角 + 分隔线、微调上下箭头、
+      勾选框方框、进度条百分比文字、滑块轨道 + 方块手柄。
+
+    设计态 ``paint_variant`` 的笔宽随图元尺寸变化（``min(w,h)*0.035``），
+    样式表拿不到图元尺寸，统一取 2px —— 常见控件框高 60~80 时误差 < 0.5px。
     """
     try:
         fs = int(float(widget_field(record, "widgetFontSize")))
@@ -222,33 +307,105 @@ def widget_style_sheet(record: dict) -> str:
         fs = 12
     fg = _css_color(record, "widgetColor", "#000000")
     bg = _css_color(record, "widgetBackground", "#ffffff")
-    base = (
-        f"color: {fg};"
-        f"background-color: {bg};"
-        f"font-size: {max(1, fs)}pt;"
-        f"{_css_font_family(record)}"
-    )
+    light = QColor(bg).lighter(145).name()
+    dark = QColor(bg).darker(145).name()
+    track = QColor(bg).darker(130).name()
+    font = f"font-size: {max(1, fs)}pt;{_css_font_family(record)}"
+    base = f"color: {fg}; background-color: {bg}; {font}"
+    border = f"border: 2px solid {fg};"
     variant = widget_variant(record)
+
+    if variant == "label":
+        return f"QLabel {{ {base} {border} padding: 0 2px; }}"
+
+    if variant == "lineedit":
+        return f"QLineEdit {{ {base} {border} padding-left: 6px; }}"
+
+    if variant == "pushbutton":
+        # 设计态按钮：上 / 左高亮，下 / 右阴影；QSS 四边独立着色可复刻。
+        return (
+            f"QPushButton {{ {base} border: 2px solid {fg};"
+            f" border-top-color: {light}; border-left-color: {light};"
+            f" border-bottom-color: {dark}; border-right-color: {dark}; }}"
+        )
+
+    if variant == "checkbox":
+        check = _icon_resource(fg, "check")
+        # 打勾优先用随包模板染色的 PNG；模板缺失时退回实心块
+        checked = (f"image: url({check}); background: {bg};" if check
+                   else f"background: {fg};")
+        return (
+            f"QCheckBox {{ {base} {border} padding-left: 6px; }}"
+            f"QCheckBox::indicator {{ width: 14px; height: 14px;"
+            f" background: {bg}; border: 2px solid {fg}; }}"
+            f"QCheckBox::indicator:checked {{ {checked} }}"
+        )
+
+    if variant == "combobox":
+        down = _arrow_resource(fg, "down")
+        arrow = (f"image: url({down}); width: 16px; height: 12px;"
+                 if down else
+                 "image: none; border-style: solid; border-width: 0 6px 8px 6px;"
+                 f" border-color: transparent transparent {fg} transparent;"
+                 " width: 0px; height: 0px;")
+        return (
+            f"QComboBox {{ {base} {border} padding-left: 6px; }}"
+            f"QComboBox::drop-down {{ width: 26px; border: none;"
+            f" border-left: 1px solid {light}; background: transparent; }}"
+            f"QComboBox::down-arrow {{ {arrow} margin-top: 2px; }}"
+        )
+
+    if variant == "spinbox":
+        up = _arrow_resource(fg, "up")
+        down = _arrow_resource(fg, "down")
+        up_arrow = (f"image: url({up}); width: 12px; height: 9px;" if up else
+                    "image: none; border-style: solid;"
+                    " border-width: 0 5px 7px 5px;"
+                    f" border-color: transparent transparent {fg} transparent;"
+                    " width: 0px; height: 0px;")
+        down_arrow = (f"image: url({down}); width: 12px; height: 9px;"
+                      if down else
+                      "image: none; border-style: solid;"
+                      " border-width: 7px 5px 0 5px;"
+                      f" border-color: {fg} transparent transparent transparent;"
+                      " width: 0px; height: 0px;")
+        return (
+            f"QSpinBox {{ {base} {border} padding-left: 6px;"
+            " padding-right: 24px; }"
+            f"QSpinBox::up-button, QSpinBox::down-button {{ width: 22px;"
+            f" background: {bg}; border: none; border-left: 1px solid {light}; }}"
+            f"QSpinBox::up-arrow {{ {up_arrow} }}"
+            f"QSpinBox::down-arrow {{ {down_arrow} }}"
+        )
+
     if variant == "progressbar":
-        return base + (
-            f"QProgressBar {{ border: 1px solid {fg}; border-radius: 2px;"
-            f" background: {bg}; text-align: center; }}"
+        # 设计态在填充段用底色写百分比、未填充段用前景色写；QSS 做不到分段
+        # 着色，优先保住「有百分比文字 + 深蓝填充 + 深蓝描边」的整体观感。
+        return (
+            f"QProgressBar {{ color: {bg}; background-color: {bg}; {font}"
+            f" {border} border-radius: 0; text-align: center; }}"
             f"QProgressBar::chunk {{ background-color: {fg}; }}"
         )
+
     if variant == "slider":
-        track = QColor(bg).darker(115).name()
-        return base + (
-            "QSlider { background: transparent; }"
+        return (
+            f"QSlider {{ {base} {border} }}"
             f"QSlider::groove:horizontal {{ height: 4px; background: {track};"
-            f" border: 1px solid {fg}; }}"
+            " border: none; margin: 0 6px; }"
             f"QSlider::groove:vertical {{ width: 4px; background: {track};"
-            f" border: 1px solid {fg}; }}"
+            " border: none; margin: 6px 0; }"
             f"QSlider::handle:horizontal {{ background: {fg}; width: 12px;"
-            " margin: -6px 0; border-radius: 6px; }"
-            f"QSlider::handle:vertical {{ background: {fg}; height: 12px;"
-            " margin: 0 -6px; border-radius: 6px; }"
+            f" height: 12px; margin: -5px 0; border: 1px solid {fg};"
+            " border-radius: 0; }"
+            f"QSlider::handle:vertical {{ background: {fg}; width: 12px;"
+            f" height: 12px; margin: 0 -5px; border: 1px solid {fg};"
+            " border-radius: 0; }"
         )
-    return base
+
+    # textedit（含未知变体退化）
+    return (
+        f"QTextEdit {{ {base} {border} padding: 4px; }}"
+    )
 
 
 def create_control(record: dict, host: QWidget | None = None) -> QWidget:
@@ -290,8 +447,8 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
             Qt.Vertical if cfg.orientation == "vertical" else Qt.Horizontal)
         w.setRange(cfg.minimum, cfg.maximum)
         w.setValue(cfg.value)
-        # 占位自绘会写百分比；真实控件隐藏文字，避免深色填充块压住文字。
-        w.setTextVisible(False)
+        # 设计态占位会写百分比；运行态也显示，保持两态观感一致。
+        w.setTextVisible(True)
     elif variant == "slider":
         w = QSlider(host) if host is not None else QSlider()
         cfg = widget_range_config(text)

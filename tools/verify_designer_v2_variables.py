@@ -8,7 +8,10 @@
 1. 变量表数据只写入 page JSON 顶层 ``variables``，不碰任何图元字段；
 2. 未编辑变量时页面逐字段 round-trip 零改动，也不产生 ``variables`` 键；
 3. 变量增删改走 ``_do`` / ``variablesChanged`` 统一提交，撤销 / 重做能回灌；
-4. CSV 导出再导入字段不丢；绑定 tag 的引用数能被统计并显示在表里。
+4. CSV 导出再导入字段不丢；绑定 tag 的引用数能被统计并显示在表里；
+5. 可绑定属性是白名单：线宽 / 描边色 / 不透明度 / 圆角不开放绑定；
+6. 属性面板绑定页的 tag 是**可编辑下拉**：候选来自变量管理界面，
+   存量自由字符串 tag 仍显示且不被变量表改动清掉，选「（不绑定）」即清除。
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QTableWidget  # noqa: E402
 
 from Designer_V2.CoreQGraphics.g_scene import GraphicsScene  # noqa: E402
 from Designer_V2.CoreQGraphics.ui import DesignerWindow  # noqa: E402
@@ -203,6 +206,152 @@ def main() -> int:
         check("保存后保留变量表", "variables" in saved)
         check("保存后保留绑定",
               saved["items"][-1].get("bindings", {}).get("context", {}).get("tag") == "speed")
+
+        print("\n[6] 绑定白名单 / 变量下拉")
+        from Designer_V2.CoreQGraphics.g_binding import (
+            BINDABLE_PROPERTIES, BY_KEY, bindables_for, iter_page_bindings,
+        )
+        keys = {p.key for p in BINDABLE_PROPERTIES}
+        check("关键属性开放绑定",
+              {"context", "checked", "visible", "appearance",
+               "font_size", "widgetText", "widgetValue"} <= keys)
+        for retired in ("stroke", "strokeWidth", "opacity", "cornerRadius"):
+            check(f"{retired} 不在白名单", retired not in BY_KEY
+                  and all(p.key != retired for p in bindables_for("rect")))
+        item.set_binding("opacity", "speed")   # 绕过面板直写非法键
+        check("非白名单字段拒写", "bindings" not in item.to_page_record()
+              or "opacity" not in (item.to_page_record().get("bindings") or {}))
+        bound_fields = [f for f, _ in iter_page_bindings(item.to_page_record())]
+        check("运行态遍历跳过非白名单",
+              "opacity" not in bound_fields and bound_fields == ["context"],
+              str(bound_fields))
+
+        win3 = DesignerWindow(var_path)
+        panel = win3.property_panel
+        text_item = win3.scene.create_item("text", (10.0, 20.0))
+        panel.update_for_selected(text_item)
+        combo = panel.findChild(QComboBox, "bindTag_context")
+        check("tag 下拉存在且可编辑",
+              combo is not None and combo.isEditable(), repr(combo))
+        check("下拉候选含全部变量",
+              combo.findText("speed") >= 0 and combo.findText("变量_1") >= 0)
+        check("下拉首项是不绑定", combo.itemData(0) == "")
+        idx = combo.findText("speed")
+        combo.setCurrentIndex(idx)          # 模拟用户点选
+        combo.activated.emit(idx)
+        check("点选变量即写入绑定",
+              text_item.binding_tag("context") == "speed")
+        combo2 = panel.findChild(QComboBox, "bindTag_context")
+        combo2.setCurrentIndex(0)           # 选「（不绑定）」
+        combo2.activated.emit(0)
+        check("选不绑定即清除绑定", text_item.binding_tag("context") == "")
+
+        # 存量自由字符串 tag：不在变量表里也要显示，且变量表刷新后不被清掉
+        text_item.set_binding("context", "GVL_HMI.free_tag")
+        panel.update_for_selected(text_item)
+        combo3 = panel.findChild(QComboBox, "bindTag_context")
+        check("自由 tag 回显", combo3.currentText() == "GVL_HMI.free_tag")
+        panel.set_variable_names(["speed", "speed_1", "new_var"])
+        check("变量表刷新后自由 tag 保留",
+              combo3.currentText() == "GVL_HMI.free_tag")
+        check("刷新后新变量进候选", combo3.findText("new_var") >= 0)
+        check("刷新后绑定未被清掉",
+              text_item.binding_tag("context") == "GVL_HMI.free_tag")
+
+        print("\n[7] 类型约束 / 外观变化（值域→颜色）")
+        from Designer_V2.CoreQGraphics.g_binding import (
+            COMPATIBLE_TYPES, DEFAULT_APPEARANCE_RANGES, TEXTUAL_TYPES,
+            compatible_types, match_range, normalize_binding, normalize_ranges,
+        )
+        check("类型兼容表覆盖全部白名单属性",
+              set(COMPATIBLE_TYPES) == keys)
+        check("勾选只收 Bool", compatible_types("checked") == frozenset({"Bool"}))
+        check("可见性只收 Bool", compatible_types("visible") == frozenset({"Bool"}))
+        check("控件数值只收数值型",
+              "String" not in COMPATIBLE_TYPES["widgetValue"]
+              and COMPATIBLE_TYPES["widgetValue"]
+              == frozenset(compatible_types("font_size")))
+        check("文本内容收 String+数值+Bool",
+              compatible_types("context") == frozenset(TEXTUAL_TYPES))
+        check("外观变化收数值+Bool",
+              "Int16" in COMPATIBLE_TYPES["appearance"]
+              and "Bool" in COMPATIBLE_TYPES["appearance"]
+              and "String" not in COMPATIBLE_TYPES["appearance"])
+
+        # ranges 规范化：非法行丢弃 / 端点交换 / 颜色统一
+        norm = normalize_ranges([
+            {"min": "abc", "max": 5, "stroke": "#000000", "fill_color": "#ffffff"},
+            {"min": 100, "max": 0, "stroke": "red", "fill_color": 0x339966},
+        ])
+        check("非法行丢弃", len(norm) == 1)
+        check("端点交换成闭区间", norm[0]["min"] == 0.0 and norm[0]["max"] == 100.0)
+        check("颜色统一 #rrggbb", norm[0]["stroke"] == "#ff0000"
+              and norm[0]["fill_color"] == "#339966")
+        entry = normalize_binding({"tag": "t", "apply": "color_anim",
+                                   "mode": "r", "ranges": norm})
+        check("normalize 保留 ranges", entry.get("ranges") == norm)
+        entry2 = normalize_binding({"tag": "t", "apply": "text"})
+        check("非外观绑定不带 ranges", "ranges" not in entry2)
+        check("命中第一匹配区间", match_range(norm, 50) == norm[0])
+        check("不命中返回 None", match_range(norm, -1) is None)
+        check("Bool True 走 1", match_range(
+            [{"min": 1, "max": 1, "stroke": "#000000", "fill_color": "#ffffff"}],
+            True) is not None)
+        check("非数值返回 None", match_range(norm, "abc") is None)
+
+        # 面板：类型过滤 + 区间表
+        panel.set_variable_names(
+            ["speed", "run_flag", "title"],
+            {"speed": "Int16", "run_flag": "Bool", "title": "String"})
+        panel.update_for_selected(text_item)
+        c_checked = panel.findChild(QComboBox, "bindTag_checked")   # text 无此行
+        check("text 图元无勾选绑定行", c_checked is None)
+        box = win3.scene.create_item("checkbox", (0.0, 0.0))
+        panel.update_for_selected(box)
+        c_checked = panel.findChild(QComboBox, "bindTag_checked")
+        check("勾选下拉只列 Bool 变量",
+              c_checked is not None
+              and c_checked.findText("run_flag") >= 0
+              and c_checked.findText("speed") < 0
+              and c_checked.findText("title") < 0)
+        rect = win3.scene.create_item("rect", (0.0, 0.0))
+        panel.update_for_selected(rect)
+        c_ctx = panel.findChild(QComboBox, "bindTag_context")  # rect 无文本行
+        check("rect 无文本绑定行", c_ctx is None)
+        c_app = panel.findChild(QComboBox, "bindTag_appearance")
+        check("外观变化下拉列数值+Bool",
+              c_app is not None
+              and c_app.findText("speed") >= 0
+              and c_app.findText("run_flag") >= 0
+              and c_app.findText("title") < 0)
+        table = panel.findChild(QTableWidget, "bindRanges_appearance")
+        check("未绑 tag 区间表置灰且有缺省行",
+              table is not None and not table.isEnabled()
+              and table.rowCount() == len(DEFAULT_APPEARANCE_RANGES))
+
+        idx = c_app.findText("speed")
+        c_app.setCurrentIndex(idx)
+        c_app.activated.emit(idx)
+        app.processEvents()   # 让提交后的面板重建（singleShot(0)）生效
+        table = panel.findChild(QTableWidget, "bindRanges_appearance")
+        entry = rect.bindings().get("appearance", {})
+        check("首绑补缺省区间",
+              len(entry.get("ranges", [])) == len(DEFAULT_APPEARANCE_RANGES))
+        check("绑定后区间表可用",
+              table is not None and table.isEnabled())
+        table.item(0, 1).setText("100")
+        ranges = rect.bindings()["appearance"]["ranges"]
+        check("改上限写进绑定", ranges[0]["max"] == 100.0)
+        table.item(0, 1).setText("xyz")          # 非法输入
+        check("非法行不写脏数据",
+              rect.bindings()["appearance"]["ranges"][0]["max"] == 100.0)
+        panel.update_for_selected(rect)          # 重建回显真值
+        table = panel.findChild(QTableWidget, "bindRanges_appearance")
+        check("重建后回显规范化值",
+              table.item(0, 1).text() == "100")
+        check("区间表随绑定落盘",
+              rect.to_page_record().get("bindings", {})
+              .get("appearance", {}).get("ranges", [])[0]["max"] == 100.0)
 
     print("\n" + ("FAILED: %d 项\n" % len(FAILURES) if FAILURES else "ALL PASS\n"))
     return 1 if FAILURES else 0
