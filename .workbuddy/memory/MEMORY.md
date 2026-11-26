@@ -1,5 +1,5 @@
 # 通用约定
-- PySide6；`.ui` 走 `uic_compat.loadUi`；脚本/门禁/打包用 `.venv/Scripts/python.exe`（打包同步 `工具集.spec`/`packTool.py`，返回码 0 也扫 warn）
+- PySide6；`.ui` 走 `uic_compat.loadUi`；脚本/门禁/打包用 `.venv/Scripts/python.exe`（打包同步 `工具集.spec`/`packTool.py`，返回码 0 也扫 warn）；**装包一律 `.venv/Scripts/python.exe -m pip`**：2026-11-26 已修复原 `.venv` 从 `d:\rack\rack_config\.venv` 复制导致的启动器旧 shebang 问题（pip/PySide6/PyInstaller/snap7 等全部重刷，备份在系统临时目录 `appsmanagers_venv_shebang_backup`）
 - 新运行态代码从 `Designer/CoreQGraphics/runtime/RuntimeStage` 起手，别复制 `base_element`；运行态对 `_page` **零污染**
 - 料仓真值 `rack_store_model`+`rack_stores_status_model`，重载后 `refresh_models()`，判料位别用 `bool(state)`
 

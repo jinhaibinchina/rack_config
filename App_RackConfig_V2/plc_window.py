@@ -24,6 +24,7 @@ from App_RackConfig_V2.run.rack_global_paras_widget_v2 import RackGlobalParasWin
 
 from res.app_rack_config_resource_manager import resource_manager as res_mng
 
+from art_text_widget import ArtTextWidget
 
 SELECTED_COLOR =QColor(0,0,0)
 UN_SELECTED_COLOR =QColor(255,255,255)
@@ -1511,7 +1512,7 @@ class WindowContainer(LoadWidget):
 
     def __init__(self,plc_mgr:PLCManager,data_broker:DataBroker,SerialNumber:str, parent=None):
 
-        ui_file_path = res_mng.get_ui_path('form.ui')
+        ui_file_path = res_mng.get_ui_path('form1.ui')
         qss_file     = res_mng.get_ui_path('rcd.qss')
         super().__init__(ui_file_path,qss_file)
        
@@ -1520,6 +1521,13 @@ class WindowContainer(LoadWidget):
         layout = QVBoxLayout()
 
         leftArea :QFrame= self.ui.left_area
+
+        rack_No_frame:QFrame = self.ui.frame_rack_no
+        layout_rack_No_frame = QVBoxLayout()
+        self.rack_no_widget = ArtTextWidget()
+        layout_rack_No_frame.addWidget(self.rack_no_widget)
+        rack_No_frame.setLayout(layout_rack_No_frame)
+
         rightArea:QTabWidget = self.ui.right_area
         
         w = ConfigWindow(plc_mgr,data_broker,SerialNumber)
@@ -1585,18 +1593,28 @@ class WindowContainer(LoadWidget):
         if datas is None:
             return
         self.rack_global_w.apply_db41(datas)
+
+    def read_rack_no_str_from_plc(self):
+
+        datas =  self.plc_mgr.read_data(12,348,8, priority=True)
+
+        if datas is None:
+            return
+        context = 'No:' + get_string(datas,0)
+        self.rack_no_widget.set_text(context)
     
     def on_rack_selected_change(self):
         QTimer.singleShot(500,lambda e=3:self._rcd.update_list_widget(e))
-    
+        QTimer.singleShot(500,self.read_rack_no_str_from_plc)
+      
 
     def on_host_select_change(self,host_No:int):
         
         tab_widget:QTabWidget = self.ui.right_area
         if tab_widget.currentIndex()==1:
             QTimer.singleShot(500,self._recipe.read_paras)
-        elif tab_widget.currentIndex()==4:
-            QTimer.singleShot(500,lambda:self._rcd.update_list_widget(4))
+        elif tab_widget.currentIndex()==3:
+            QTimer.singleShot(500,lambda:self._rcd.update_list_widget(3))
 
     def shutdown(self):
         """释放本页面占用的后台线程（关闭标签页 / 程序退出时调用）。
