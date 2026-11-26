@@ -769,7 +769,11 @@ class EyeWidget(QWidget):
         began = time.perf_counter()
         t = began - self.t0
         dt = min(max(t - S["last"], 0.0), 0.1)
-        idx, q = render_cells(t, dt)
+        try:
+            idx, q = render_cells(t, dt)
+        except (OverflowError, ValueError, FloatingPointError):
+            # 长时间运行的极端数值保护: 跳过本帧, 不让异常刷屏
+            return
         self._idx, self._q = idx, q
 
         if self._cache is None:
