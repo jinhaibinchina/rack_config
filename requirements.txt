@@ -1,6 +1,7 @@
 # 运行本项目所需的三方依赖（.venv 已在 .gitignore 中，不随仓库提交）
-# 安装：python -m pip install -r requirements.txt
+# 安装：.venv/Scripts/python.exe -m pip install -r requirements.txt
 
+# --- 基础 GUI / 通信 ---
 PySide6==6.10.2
 pymodbus==3.16.1
 # 代码中 snap7 相关导入目前是注释状态，需要时再启用
@@ -11,3 +12,19 @@ asyncua==2.1.0
 # ASCII 字符画生成（common.com.ascii_art.make_banner）。只有「生成」需要它，
 # AsciiArtPanel 显示控件本身是纯 Qt 实现，不依赖此包。
 pyfiglet==1.0.4
+
+# --- 日志解析 / 绘图（App_LogPlot）---
+# 以下五个是 App_LogPlot 数据解析与绘图链路的直接 import；
+# 不跑该应用时可不装（打包体积可明显下降）。
+numpy==2.5.4
+pandas==3.1.1
+matplotlib==3.11.2
+jsonpath==0.82.2
+pyarrow==26.0.1
+
+# --- ASCII 艺术字控件（art_text_widget.py，被 App_RackConfig_V2 引用）---
+art==6.5
+
+# --- 打包工具（可选，packTool.py 调用 python -m PyInstaller）---
+# 仅打包时需要，运行项目不需要。
+pyinstaller==6.19.0
