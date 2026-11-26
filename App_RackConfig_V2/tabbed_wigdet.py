@@ -10,6 +10,7 @@ from PySide6.QtGui import QCloseEvent,QIcon
 from App_RackConfig_V2.plc_window import ConfigWindow ,WindowContainer
 from common.com.snap7 import PLCManager,DataBroker
 from PySide6.QtWidgets import QDialog
+from eye_pyside6 import EyeWidget
 
 
 # 主窗口类
@@ -44,9 +45,13 @@ class TabbedPlcWidget(QWidget):
 
         # 设置主布局
         layout = QVBoxLayout()
+        # 眼睛动画: 无 tab 时占据右侧, 有 tab 时隐藏并停表
+        self.eye_widget = EyeWidget(self)
+        layout.addWidget(self.eye_widget)
         layout.addWidget(self.tab_widget)
         self.setLayout(layout)
         layout.setContentsMargins(0, 0, 0, 0)
+        self._sync_eye_visibility()
        
         
       
@@ -65,6 +70,16 @@ class TabbedPlcWidget(QWidget):
         """初始化信号槽连接"""
         self.tab_widget.currentChanged.connect(self.on_tabWidget_currentChanged)
         self.tab_widget.tabCloseRequested.connect(self.on_tabWidget_tabCloseRequested)
+
+    def _sync_eye_visibility(self):
+        """无 tab 时显示眼睛动画占满右侧, 有 tab 时隐藏并停掉定时器。"""
+        has_tab = self.tab_widget.count() > 0
+        if has_tab:
+            self.eye_widget.hide()      # hideEvent 会停掉 QTimer
+            self.tab_widget.show()
+        else:
+            self.tab_widget.hide()
+            self.eye_widget.show()      # showEvent 会重启 QTimer
               
     
     def currentTab(self) -> Optional[WindowContainer]:
@@ -109,6 +124,7 @@ class TabbedPlcWidget(QWidget):
         
         index = self.tab_widget.addTab(tab, tab_name)
         self.tab_widget.setCurrentIndex(index)
+        self._sync_eye_visibility()
 
     def close_current_tab(self):
         idx = self.tab_widget.currentIndex()
@@ -156,6 +172,7 @@ class TabbedPlcWidget(QWidget):
             return
         self._close_tab(widget)
         self.tab_widget.removeTab(index)
+        self._sync_eye_visibility()
 
     def _close_tab(self, widget):
         """停止并释放某个标签页占用的线程与连接。"""
@@ -184,6 +201,11 @@ class TabbedPlcWidget(QWidget):
         "QThread: Destroyed while thread is still running"。
         """
         self._stop_all_tabs()
+        # 关闭时不要再让眼睛动画跑: 停表并隐藏
+        eye = getattr(self, "eye_widget", None)
+        if eye is not None:
+            eye.timer.stop()
+            eye.hide()
         super().closeEvent(event)
 
     def _stop_all_tabs(self):
@@ -195,6 +217,7 @@ class TabbedPlcWidget(QWidget):
             if widget is not None:
                 self._close_tab(widget)
             self.tab_widget.removeTab(index)
+        self._sync_eye_visibility()
     
     
     

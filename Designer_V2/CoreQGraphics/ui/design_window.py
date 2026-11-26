@@ -63,6 +63,7 @@ class DesignerWindow(QMainWindow):
         "var_delete": "delete_selected",
         "var_batch": "batch_setup",
         "var_import": "import_csv",
+        "var_import_json": "import_json",
         "var_export": "export_csv",
     }
 
@@ -229,6 +230,8 @@ class DesignerWindow(QMainWindow):
             ("var_delete", "删除所选变量 / 变量组", "删除表中选中行；未选行时删除当前组"),
             ("var_batch", "批量设置…", "批量修改选中变量的连接与采集参数"),
             ("var_import", "导入变量 CSV…", "从 CSV 导入变量（同名跳过）"),
+            ("var_import_json", "导入变量 JSON…",
+             "从 OPC UA 节点结构 JSON 导入变量（同名跳过）"),
             ("var_export", "导出变量 CSV…", "导出全部变量为 CSV"),
         ):
             self._make(key, title).setToolTip(tip)
@@ -282,7 +285,7 @@ class DesignerWindow(QMainWindow):
         variable_menu.addAction(self.actions["toggle_variables"])
         variable_menu.addSeparator()
         for key in ("var_add_group", "var_add", "var_delete", "var_batch",
-                    "var_import", "var_export"):
+                    "var_import", "var_import_json", "var_export"):
             variable_menu.addAction(self.actions[key])
 
         create = bar.addMenu("新建图元")

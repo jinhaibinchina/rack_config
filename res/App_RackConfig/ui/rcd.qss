@@ -1,124 +1,587 @@
+/* ==========================================================================
+ * 料架PLC配置工具 — rcd.qss
+ * 设计语言：shadcn/ui 风格（中性灰底 + 白色卡片 + 单一蓝色强调）
+ *
+ * 设计令牌：
+ *   --background      #f5f5f5   窗口底色
+ *   --card            #ffffff   卡片底色
+ *   --foreground      #0a0a0a   主文字
+ *   --muted-foreground#525252   次要文字
+ *   --border          #e5e5e5   卡片描边（替代阴影，见文件尾注释）
+ *   --primary         #2563eb   强调色（hover #1d4ed8 / active #1e40af）
+ *   --radius          8px       圆角
+ * ========================================================================== */
 
-/* 设置窗口样式 */
-QMainWindow {
-    background-color: #FAFAFA;
-    color: #212121;
+
+/* --------------------------------------------------------------------------
+ * 1. 全局字体与主窗口
+ * QWidget          -> 所有控件的默认字体（Fusion 下全局生效）
+ * QMainWindow      -> main.ui 的根窗口（rack_config_entry.RackConfigWindow）
+ * QDialog          -> 登入/添加IP/日志等所有弹窗（LoginWindow、ip_setup_window 等）
+ * -------------------------------------------------------------------------- */
+QWidget {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    color: #0a0a0a;
 }
 
-/* 设置按钮样式 */
+QMainWindow,
+QDialog {
+    background-color: #f5f5f5;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 2. 卡片容器
+ * #leftFrame       -> main.ui 左侧导航面板外框（对应 rack_config_entry.Panel 的父容器）
+ * #frame_time      -> 页内顶部时间/信息条（plc_window.py 的 self.ui.frame_time）
+ * #frame_scene     -> 页内料架场景区（plc_window.py 的 self.ui.frame_scene）
+ * QGroupBox        -> 页内所有分组框（plc_window 等大量用到）
+ * 注：Qt QSS 不支持 box-shadow，卡片用「白底 + 1px 浅描边」表达层次；
+ *     真阴影需 QGraphicsDropShadowEffect（代码实现，见交付说明）。
+ * -------------------------------------------------------------------------- */
+#frame_time,
+#frame_scene,
+QGroupBox {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+}
+
+/* 左侧面板本身透明，由内部 QListWidget 充当卡片，避免「卡中卡」 */
+#leftFrame {
+    background: transparent;
+    border: none;
+}
+
+/* GroupBox 标题下沉到上边框上，形成 shadcn 的带标题卡片观感 */
+QGroupBox {
+    margin-top: 14px;
+    padding-top: 16px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 12px;
+    padding: 0 4px;
+    color: #525252;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 3. 按钮
+ * QPushButton        -> 页内所有普通按钮（pushButton_write、pushButton_LED 等）
+ * QPushButton[variant="primary"] -> 主操作按钮变体（需在代码里
+ *                        btn.setProperty("variant", "primary") 标记）
+ * QToolButton        -> 图标按钮（Panel 的「＋」/刷新）；
+ *                        注意：plc_window 里当 LED 指示灯用的 QToolButton
+ *                        在代码中设有内联样式表，优先级高于此处，运行态
+ *                        红/绿/灰颜色不受本规则影响。
+ * 约定：所有状态的 border 宽度恒为 1px、padding 恒定，hover/focus 只改颜色，
+ *       避免按钮在交互时抖动。
+ * -------------------------------------------------------------------------- */
 QPushButton {
-    background-color: rgb(134,183,200);
-    border: 2px solid #5F92B2;
-    border-radius: 5px;
-    color: white;
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    color: #0a0a0a;
+    padding: 6px 14px;
 }
 
 QPushButton:hover {
-    background-color: rgb(0,130,150);
-    border: 2px solid #5F92B2;
-    border-radius: 5px;
-    color: white;
+    background-color: #f5f5f5;
+    border-color: #a3a3a3;
 }
 
-QPushButton:hover:pressed {
-    background-color: rgb(85,170,255);
-    border: 2px solid #3C80B1;
-    border-radius: 5px;
-    color: white;
+QPushButton:pressed {
+    background-color: #e5e5e5;
+    border-color: #a3a3a3;
 }
 
-/* 设置标签样式 */
-QLabel {
-    color: #212121;
+QPushButton:focus {
+    border-color: #2563eb;
 }
 
-/* 鼠标悬停状态 */
-QLabel:hover {
-    color: #E91E63;
-    text-decoration: underline;
+QPushButton:disabled {
+    background-color: #fafafa;
+    border-color: #e5e5e5;
+    color: #a3a3a3;
 }
 
-/* 设置输入框样式 */
-QLineEdit {
-    background-color: #FFFFFF;
-    color: #212121;
-    border: 1px solid #E0E0E0;
-    border-radius: 3px;
-    padding: 6px;
+/* 主操作按钮（强调色变体）：如「写入 pushButton_write」可标记为它 */
+QPushButton[variant="primary"] {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
 }
 
-/* 鼠标悬停状态 */
-QLineEdit:hover {
-    background-color: #F5F5F5;
+QPushButton[variant="primary"]:hover {
+    background-color: #1d4ed8;
+    border-color: #1d4ed8;
 }
 
-/* 鼠标按下状态 */
-QLineEdit:pressed {
-    background-color: #EEEEEE;
+QPushButton[variant="primary"]:pressed {
+    background-color: #1e40af;
+    border-color: #1e40af;
 }
 
-/* 设置滚动条样式 */
-QScrollBar:vertical {
-    background-color: transparent;
+/* 图标按钮：透明底，仅 hover 出灰底 */
+QToolButton {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QToolButton:hover {
+    background-color: #e5e5e5;
+}
+
+QToolButton:pressed {
+    background-color: #d4d4d4;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 4. 输入类控件
+ * QLineEdit / QSpinBox / QComboBox -> plc_window、login_window 等所有输入框
+ *                                    （非 editable 的 QComboBox 本体也是输入框外观）
+ * QLineEdit:focus 等 focus 态      -> 强调色描边，即 shadcn 的 focus ring
+ *                                    （QSS 无 box-shadow，无法做外发光环）
+ * QComboBox::drop-down / down-arrow-> 下拉箭头区域
+ * QAbstractItemView                -> QComboBox 弹出的下拉列表（含 QTableView 之外
+ *                                     的列表弹层）
+ * QPlainTextEdit / QTextEdit       -> 日志、备注多行输入
+ * QCheckBox / QRadioButton         -> 勾选框（指示器统一圆角矩形观感）
+ * -------------------------------------------------------------------------- */
+QLineEdit,
+QSpinBox,
+QComboBox {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 18px;
+    selection-background-color: #dbeafe;
+    selection-color: #0a0a0a;
+}
+
+QLineEdit:hover,
+QSpinBox:hover,
+QComboBox:hover {
+    border-color: #a3a3a3;
+}
+
+QLineEdit:focus,
+QSpinBox:focus,
+QComboBox:focus {
+    border-color: #2563eb;
+}
+
+QLineEdit:disabled,
+QSpinBox:disabled,
+QComboBox:disabled {
+    background-color: #f5f5f5;
+    border-color: #e5e5e5;
+    color: #a3a3a3;
+}
+
+/* 数字框上下按钮：显式用 ico/spin_up|down.png 三角箭头（相对 qss 文件定位）。
+ * QSS 一旦给 QSpinBox 加边框/圆角，Fusion 原生按钮会被画成两个凸起方块，
+ * 且原生箭头几乎看不见，所以这里必须显式指定 image。 */
+QSpinBox::up-button,
+QSpinBox::down-button {
+    width: 18px;
+    background: transparent;
+    border: none;
+    border-left: 1px solid #e5e5e5;
+}
+
+QSpinBox::up-button {
+    border-top-right-radius: 7px;
+}
+
+QSpinBox::down-button {
+    border-bottom-right-radius: 7px;
+}
+
+QSpinBox::up-button:hover,
+QSpinBox::down-button:hover {
+    background-color: #f5f5f5;
+}
+
+QSpinBox::up-button:pressed,
+QSpinBox::down-button:pressed {
+    background-color: #e5e5e5;
+}
+
+QSpinBox::up-arrow {
+    image: url(../ico/spin_up.png);
     width: 10px;
-    margin: 0px;
+    height: 6px;
+}
+
+QSpinBox::down-arrow {
+    image: url(../ico/spin_down.png);
+    width: 10px;
+    height: 6px;
+}
+
+/* 下拉框箭头 */
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 22px;
+    border: none;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+QComboBox::down-arrow {
+    image: url(../ico/spin_down.png);
+    width: 10px;
+    height: 6px;
+}
+
+/* 下拉弹层（保持卡片观感） */
+QComboBox QAbstractItemView {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    padding: 4px;
+    selection-background-color: #eff6ff;
+    selection-color: #1d4ed8;
+    outline: none;
+}
+
+QPlainTextEdit,
+QTextEdit {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    padding: 6px 10px;
+    selection-background-color: #dbeafe;
+    selection-color: #0a0a0a;
+}
+
+QPlainTextEdit:focus,
+QTextEdit:focus {
+    border-color: #2563eb;
+}
+
+QCheckBox,
+QRadioButton {
+    spacing: 6px;
+    color: #0a0a0a;
+}
+
+QCheckBox:disabled,
+QRadioButton:disabled {
+    color: #a3a3a3;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 5. 标签
+ * QLabel -> 所有标签（Panel 的「设备列表」、页内字段名等）
+ * 注：旧版这里有一个 QLabel:hover 变粉加下划线的规则，观感怪异且会让所有
+ *     标签在悬停时闪烁，已删除。
+ * -------------------------------------------------------------------------- */
+QLabel {
+    background: transparent;
+    color: #0a0a0a;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 6. 标签页
+ * QTabWidget::pane -> 内容区背景（tabbed_wigdet.TabbedPlcWidget 的 tab_widget）；
+ *                     页内自有卡片，pane 保持透明避免双重描边
+ * QTabBar::tab     -> 每个标签（PLC IP 页签）
+ * QTabBar::close-button -> 标签上的关闭 ×
+ * -------------------------------------------------------------------------- */
+QTabWidget::pane {
+    border: none;
+    background: transparent;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background: transparent;
+    color: #525252;
+    border: none;
+    border-bottom: 1px solid transparent;
+    padding: 5px 8px;
+    margin-right: 1px;
+}
+
+QTabBar::tab:hover {
+    color: #0a0a0a;
+    background-color: #ebebeb;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+}
+
+/* 选中：浅色底 + 强调色下划线（shadcn tabs 观感） */
+QTabBar::tab:selected {
+    background-color: #ffffff;
+    color: #0a0a0a;
+    border-bottom-color: #2563eb;
+    font-weight: 600;
+}
+
+QTabBar::close-button {
+    subcontrol-position: right center;
+    margin-left: 6px;
+}
+
+QTabBar::close-button:hover {
+    background-color: #e5e5e5;
+    border-radius: 4px;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 7. 设备列表 / 通用列表
+ * QListWidget / QListView -> 左侧设备列表（Panel.listWidget）及页内其它列表
+ * 注：整条列表即一张卡片。
+ * -------------------------------------------------------------------------- */
+QListWidget,
+QListView {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    padding: 4px;
+    color: #0a0a0a;
+    outline: none;
+}
+
+QListWidget::item,
+QListView::item {
+    padding: 6px 10px;
+    border-radius: 6px;
+}
+
+QListWidget::item:hover,
+QListView::item:hover {
+    background-color: #f5f5f5;
+}
+
+QListWidget::item:selected,
+QListView::item:selected {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+}
+
+QListWidget::item:selected:hover,
+QListView::item:selected:hover {
+    background-color: #dbeafe;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 8. 表格
+ * QTableView / QTableWidget -> 参数表、映射表等
+ * QHeaderView::section      -> 表头
+ * -------------------------------------------------------------------------- */
+QTableView,
+QTableWidget {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    gridline-color: #f0f0f0;
+    color: #0a0a0a;
+    selection-background-color: #eff6ff;
+    selection-color: #1d4ed8;
+}
+
+QTableView::item,
+QTableWidget::item {
+    padding: 4px 8px;
+}
+
+QHeaderView {
+    background-color: #ffffff;
+    border: none;
+}
+
+QHeaderView::section {
+    background-color: #fafafa;
+    color: #525252;
+    border: none;
+    border-bottom: 1px solid #e5e5e5;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 9. 菜单栏 / 状态栏 / 工具提示 / 分割线
+ * QMenuBar -> rack_config_entry._createMenu 创建的 用户/PLC日志/工具/帮助 菜单
+ * QMenu    -> 菜单弹层
+ * QStatusBar -> 底部登录状态栏（每秒刷新）
+ * QSplitter::handle -> main.ui 的左右分割条
+ * -------------------------------------------------------------------------- */
+QMenuBar {
+    background-color: #ffffff;
+    border-bottom: 1px solid #e5e5e5;
+    padding: 2px 4px;
+}
+
+QMenuBar::item {
+    background: transparent;
+    border-radius: 6px;
+    padding: 5px 12px;
+    color: #0a0a0a;
+}
+
+QMenuBar::item:selected {
+    background-color: #f5f5f5;
+}
+
+QMenu {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 28px 6px 24px;
+    border-radius: 6px;
+}
+
+QMenu::item:selected {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #e5e5e5;
+    margin: 4px 8px;
+}
+
+QStatusBar {
+    background-color: #ffffff;
+    border-top: 1px solid #e5e5e5;
+    color: #525252;
+}
+
+QToolTip {
+    background-color: #0a0a0a;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    opacity: 230;
+}
+
+QSplitter::handle {
+    background-color: #f5f5f5;
+}
+
+QSplitter::handle:hover {
+    background-color: #2563eb;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 10. 滚动条（细轨道 + 圆角手柄，无上下箭头按钮）
+ * 覆盖 QListWidget/QTableView/QTabWidget 等所有垂直/水平滚动条
+ * -------------------------------------------------------------------------- */
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px 2px 2px 0;
 }
 
 QScrollBar::handle:vertical {
-    background-color: #FFCDD2;
+    background-color: #d4d4d4;
     border-radius: 5px;
+    min-height: 30px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background-color: #a3a3a3;
+}
+
+QScrollBar::handle:vertical:pressed {
+    background-color: #2563eb;
 }
 
 QScrollBar::add-line:vertical,
 QScrollBar::sub-line:vertical {
-    background-color: transparent;
-    height: 0px;
+    height: 0;
+    background: transparent;
+    border: none;
 }
 
 QScrollBar::add-page:vertical,
 QScrollBar::sub-page:vertical {
-    background-color: transparent;
+    background: transparent;
 }
 
-
-
-
-/* 设置表格样式 */
-QTableView {
-    background-color: #FFFFFF;
-    color: #212121;
-    gridline-color: #E0E0E0;
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 0 2px 2px 2px;
 }
 
-QTableView::item:selected {
-    background-color: #FFCDD2;
-    color: #212121;
+QScrollBar::handle:horizontal {
+    background-color: #d4d4d4;
+    border-radius: 5px;
+    min-width: 30px;
 }
 
-/* 设置列表样式 */
-QListView {
-    background-color: #FFFFFF;
-    color: #212121;
+QScrollBar::handle:horizontal:hover {
+    background-color: #a3a3a3;
+}
+
+QScrollBar::handle:horizontal:pressed {
+    background-color: #2563eb;
+}
+
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0;
+    background: transparent;
     border: none;
-    font-size: 14px;
 }
 
-QListView::item {
-    height: 16px;  /* 设置行高 */
-    padding: 1px;
-}
-
-QListView::item:selected {
-    background-color: #FFCDD2;
-    color: #212121;
-}
-
-QListView::item:hover {
-    background-color: #F5F5F5;
-}
-
-QListView::item:selected:hover {
-    background-color: #EF9A9A;  /* 选中悬停时更深 */
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {
+    background: transparent;
 }
 
 
+/* --------------------------------------------------------------------------
+ * 11. 进度条（如页内用到）
+ * -------------------------------------------------------------------------- */
+QProgressBar {
+    background-color: #f5f5f5;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    text-align: center;
+    color: #525252;
+    min-height: 12px;
+}
+
+QProgressBar::chunk {
+    background-color: #2563eb;
+    border-radius: 5px;
+}
+
+
+/* --------------------------------------------------------------------------
+ * 附注（QSS 能力边界，勿在此文件内尝试）：
+ * 1. Qt QSS 不支持 box-shadow / text-shadow / backdrop-filter，
+ *    「柔和阴影」用白底 + 1px #e5e5e5 描边表达；若必须真阴影，在代码里对少量
+ *    顶层卡片加 QGraphicsDropShadowEffect（注意：对含大量子控件的容器加
+ *    图形效果有性能开销）。
+ * 2. QSS 无 transition/animation，hover/focus 颜色切换是瞬时的。
+ *    需要过渡动效请改 QML，或用 QPropertyAnimation 自定义属性驱动。
+ * 3. 本文件不含任何 max-width/min-width 硬约束，窗口拉伸由布局与
+ *    main.ui 的 QSplitter 负责。
+ * ========================================================================== */

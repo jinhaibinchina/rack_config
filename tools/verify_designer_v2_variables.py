@@ -9,6 +9,8 @@
 2. 未编辑变量时页面逐字段 round-trip 零改动，也不产生 ``variables`` 键；
 3. 变量增删改走 ``_do`` / ``variablesChanged`` 统一提交，撤销 / 重做能回灌；
 4. CSV 导出再导入字段不丢；绑定 tag 的引用数能被统计并显示在表里；
+4+. OPC UA 节点结构 JSON 可导入：类型经 OPCUA_TYPE_MAP 映射、地址取
+   node_id、writable 映射 access、组名取根 name，同名跳过；
 5. 可绑定属性是白名单：线宽 / 描边色 / 不透明度 / 圆角不开放绑定；
 6. 属性面板绑定页的 tag 是**可编辑下拉**：候选来自变量管理界面，
    存量自由字符串 tag 仍显示且不被变量表改动清掉，选「（不绑定）」即清除。
@@ -160,7 +162,7 @@ def main() -> int:
               and dock.table.rowCount() == 1)
         check("动作齐备", all(k in win2.actions for k in (
             "toggle_variables", "var_add_group", "var_add", "var_delete",
-            "var_batch", "var_import", "var_export")))
+            "var_batch", "var_import", "var_import_json", "var_export")))
 
         # 菜单添加变量：Dock 改模型 -> 主窗口写 header + 记撤销点
         win2._do("var_add")
@@ -352,6 +354,108 @@ def main() -> int:
         check("区间表随绑定落盘",
               rect.to_page_record().get("bindings", {})
               .get("appearance", {}).get("ranges", [])[0]["max"] == 100.0)
+
+        print("\n[8] JSON 导入（OPC UA 节点结构）")
+        from Designer_V2.CoreQGraphics.variable_model import OPCUA_TYPE_MAP
+        check("OPC UA 类型映射", OPCUA_TYPE_MAP["Double"] == "Float64"
+              and OPCUA_TYPE_MAP["Float"] == "Float32"
+              and OPCUA_TYPE_MAP["Boolean"] == "Bool"
+              and OPCUA_TYPE_MAP["SByte"] == "Int8")
+
+        def _var_entry(name, dtype, writable, nid, path):
+            return {"name": name, "path": path, "node_id": nid,
+                    "node_class": "Variable", "data_type": dtype,
+                    "value": "", "writable": writable, "synthetic": False}
+
+        opcua_payload = {
+            "endpoint": "opc.tcp://192.168.1.100:4840",
+            "node_id": "ns=3;s=\"gTest\"", "name": "gTest",
+            "path": "CATL_Rack_system/DataBlocksGlobal/gTest",
+            "node_class": "Object", "children_count": 0, "children": [],
+            "variables": [
+                _var_entry("lr_val", "Double", True,
+                           "ns=3;s=\"gTest\".\"lr_val\"",
+                           "CATL_Rack_system/DataBlocksGlobal/gTest/lr_val"),
+                _var_entry("di_val", "Int16", False,
+                           "ns=3;s=\"gTest\".\"di_val\"",
+                           "CATL_Rack_system/DataBlocksGlobal/gTest/di_val"),
+                _var_entry("b_val", "Boolean", True,
+                           "ns=3;s=\"gTest\".\"b_val\"",
+                           "CATL_Rack_system/DataBlocksGlobal/gTest/b_val"),
+                # 同名 + 无名：两个都该跳过
+                _var_entry("lr_val", "Double", True,
+                           "ns=3;s=\"gTest\".\"lr_val\"", "dup"),
+                {"name": "  ", "path": "", "node_id": "ns=3;s=x",
+                 "node_class": "Variable", "data_type": "Int16"},
+            ],
+        }
+        json_path = os.path.join(tmp, "gtest_structure.json")
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(opcua_payload, f, ensure_ascii=False, indent=2)
+        store3 = VariableStore()
+        added, skipped = store3.import_json(json_path)
+        check("JSON 导入计数", added == 3 and skipped == 2, f"{added}/{skipped}")
+        group3 = store3.group(store3.groups[0]["id"])
+        check("组名取根 name", group3["name"] == "gTest")
+        by_name = {v["name"]: v for v in group3["variables"]}
+        check("类型映射 Double→Float64", by_name["lr_val"]["type"] == "Float64")
+        check("类型映射 Boolean→Bool", by_name["b_val"]["type"] == "Bool")
+        check("地址取 node_id",
+              by_name["lr_val"]["address"] == "ns=3;s=\"gTest\".\"lr_val\"")
+        check("连接取 endpoint",
+              by_name["lr_val"]["connection"] == "opc.tcp://192.168.1.100:4840")
+        check("writable→rw", by_name["lr_val"]["access"] == "rw")
+        check("只读→r", by_name["di_val"]["access"] == "r")
+        check("path 进备注", "gTest/di_val" in by_name["di_val"]["note"])
+        added2, skipped2 = store3.import_json(json_path)
+        check("JSON 重导全跳过（含重名/空名）",
+              added2 == 0 and skipped2 == 5, f"{added2}/{skipped2}")
+
+        # 无 variables 列表时退回 children 树递归
+        tree_payload = {"endpoint": "", "name": "tree_root", "children": [
+            {"name": "folder", "node_class": "Object", "children": [
+                _var_entry("nested_1", "Float", True, "ns=2;s=n1", "f/nested_1"),
+                _var_entry("nested_2", "Byte", False, "ns=2;s=n2", "f/nested_2"),
+            ]},
+        ]}
+        tree_path = os.path.join(tmp, "tree.json")
+        with open(tree_path, "w", encoding="utf-8") as f:
+            json.dump(tree_payload, f, ensure_ascii=False)
+        store4 = VariableStore()
+        added3, skipped3 = store4.import_json(tree_path)
+        check("children 树递归收集", added3 == 2 and skipped3 == 0,
+              f"{added3}/{skipped3}")
+        check("树导入类型与地址",
+              store4.groups[0]["variables"][0]["type"] == "Float32"
+              and store4.groups[0]["variables"][1]["type"] == "UInt8"
+              and store4.groups[0]["variables"][0]["address"] == "ns=2;s=n1")
+        check("空 endpoint 退回默认连接",
+              store4.groups[0]["variables"][0]["connection"] == "连接_1")
+        bad_path = os.path.join(tmp, "bad.json")
+        with open(bad_path, "w", encoding="utf-8") as f:
+            f.write("{ not json")
+        try:
+            store4.import_json(bad_path)
+            check("非法 JSON 抛异常", False)
+        except ValueError:
+            check("非法 JSON 抛异常", True)
+        list_path = os.path.join(tmp, "list.json")
+        with open(list_path, "w", encoding="utf-8") as f:
+            json.dump([1, 2, 3], f)
+        try:
+            store4.import_json(list_path)
+            check("顶层非对象抛异常", False)
+        except ValueError:
+            check("顶层非对象抛异常", True)
+
+        # Dock 层：JSON 导入进 store 后表格可见（切「显示所有变量」）
+        dock.store.import_json(json_path)
+        dock.tree.setCurrentItem(dock.tree.topLevelItem(0).child(0))
+        name_col = COLUMNS.index("name")
+        check("Dock 表格显示导入变量",
+              any(dock.table.item(r, name_col) is not None
+                  and dock.table.item(r, name_col).text() == "lr_val"
+                  for r in range(dock.table.rowCount())))
 
     print("\n" + ("FAILED: %d 项\n" % len(FAILURES) if FAILURES else "ALL PASS\n"))
     return 1 if FAILURES else 0

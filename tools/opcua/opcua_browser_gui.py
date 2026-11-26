@@ -856,6 +856,10 @@ class NodeBrowser(QMainWindow):
                 "path": path,
                 "node_id": nid,
                 "node_class": c.get("node_class", ""),
+                # 标量变量带内建类型名（Boolean / Int16 / Float …，见
+                # _fill_variable_meta）；合成结构成员用解码时的 type_name。
+                # 变量表 JSON 导入靠这个字段映射数据类型。
+                "data_type": c.get("data_type") or c.get("type") or "",
                 "value": c.get("text") or _fmt(c.get("value")),
                 "writable": bool(c.get("writable")),
                 "synthetic": bool(c.get("synthetic")),

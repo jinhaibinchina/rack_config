@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import json
 import os
 from collections import Counter
 from typing import Iterator
@@ -113,6 +114,25 @@ DEFAULT_VARIABLE: dict = {
 
 MAX_GROUPS = 128
 MAX_VARIABLES_PER_GROUP = 512
+
+#: OPC UA 内建类型名（VariantType.name）→ 变量模型数据类型。
+#: Float 是 32 位、Double 是 64 位；SByte/Byte 对应 Int8/UInt8。
+#: 不在表内的类型（DateTime / Guid / 自定义 UDT…）原样传给 normalize，
+#: 由它回退到缺省 Int16，不让脏数据进模型。
+OPCUA_TYPE_MAP: dict[str, str] = {
+    "Boolean": "Bool",
+    "SByte": "Int8",
+    "Byte": "UInt8",
+    "Int16": "Int16",
+    "UInt16": "UInt16",
+    "Int32": "Int32",
+    "UInt32": "UInt32",
+    "Int64": "Int64",
+    "UInt64": "UInt64",
+    "Float": "Float32",
+    "Double": "Float64",
+    "String": "String",
+}
 
 # CSV 用英文字段键做表头，同时兼容中文表头导入。
 CSV_FIELDS: tuple[str, ...] = ("group",) + STORED_FIELDS
@@ -449,6 +469,72 @@ class VariableStore:
                 var["id"] = self._next_id("v")
                 group["variables"].append(var)
                 added += 1
+        return added, skipped
+
+    # ------------------------------------------------------------------
+    # JSON（OPC UA 节点结构）
+    # ------------------------------------------------------------------
+    def import_json(self, path: str, group_name: str = "") -> tuple[int, int]:
+        """从 OPC UA 节点结构 JSON 导入变量；返回 ``(新增数, 跳过数)``。
+
+        兼容 ``opcua_browser_gui``「导出节点结构」的产物：优先用扁平的
+        ``variables`` 列表，没有就从 ``children`` 树递归收 Variable 节点。
+        字段映射：name←name、type←data_type（经 :data:`OPCUA_TYPE_MAP`）、
+        address←node_id、connection←endpoint、access←writable（True→rw，
+        False→r）、note←path（可追溯来源）。组名取 ``group_name`` 参数，
+        缺省用 JSON 根的 ``name``（如 ``gTest``），已存在同名组则并入。
+        同名变量跳过，不破坏已有数据——与 CSV 导入同一语义。
+        """
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        with open(path, "r", encoding="utf-8-sig") as f:
+            payload = json.load(f)
+        if not isinstance(payload, dict):
+            raise ValueError("不是有效的节点结构 JSON（顶层不是对象）")
+        entries = payload.get("variables")
+        if not isinstance(entries, list) or not entries:
+            entries = []
+
+            def _walk(node: dict) -> None:
+                if not isinstance(node, dict):
+                    return
+                if node.get("node_class") == "Variable" \
+                        and str(node.get("name") or "").strip():
+                    entries.append(node)
+                for child in node.get("children") or []:
+                    _walk(child)
+
+            _walk(payload)
+        target = (group_name or "").strip() \
+            or str(payload.get("name") or "").strip() or "导入变量"
+        endpoint = str(payload.get("endpoint") or "").strip() \
+            or DEFAULT_CONNECTIONS[0]
+        group = next(
+            (g for g in self.groups
+             if g["name"].strip().casefold() == target.casefold()), None)
+        if group is None:
+            if len(self.groups) >= MAX_GROUPS:
+                raise ValueError(f"变量组数量已达上限 {MAX_GROUPS}")
+            group = self.add_group(target)
+        added = skipped = 0
+        for entry in entries:
+            name = str(entry.get("name") or "").strip()
+            if not name or not self.unique_name(name):
+                skipped += 1
+                continue
+            opc_type = str(entry.get("data_type") or "").strip()
+            var = normalize_variable({
+                "name": name,
+                "type": OPCUA_TYPE_MAP.get(opc_type, opc_type),
+                "address": str(entry.get("node_id") or "").strip(),
+                "connection": endpoint,
+                "access": "rw" if entry.get("writable") else "r",
+                "note": str(entry.get("path") or "").strip(),
+            })
+            var["name"] = name
+            var["id"] = self._next_id("v")
+            group["variables"].append(var)
+            added += 1
         return added, skipped
 
 

@@ -1,0 +1,140 @@
+{
+  "endpoint": "opc.tcp://192.168.1.100:4840",
+  "node_id": "ns=3;s=\"gTest\"",
+  "name": "gTest",
+  "path": "CATL_Rack_system/DataBlocksGlobal/gTest",
+  "node_class": "Object",
+  "value": "",
+  "children_count": 6,
+  "children": [
+    {
+      "name": "lr_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/lr_val",
+      "node_id": "ns=3;s=\"gTest\".\"lr_val\"",
+      "node_class": "Variable",
+      "data_type": "Double",
+      "value": "0.000",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "r_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/r_val",
+      "node_id": "ns=3;s=\"gTest\".\"r_val\"",
+      "node_class": "Variable",
+      "data_type": "Float",
+      "value": "0.000",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "di_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/di_val",
+      "node_id": "ns=3;s=\"gTest\".\"di_val\"",
+      "node_class": "Variable",
+      "data_type": "Int32",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "i_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/i_val",
+      "node_id": "ns=3;s=\"gTest\".\"i_val\"",
+      "node_class": "Variable",
+      "data_type": "Int16",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "si_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/si_val",
+      "node_id": "ns=3;s=\"gTest\".\"si_val\"",
+      "node_class": "Variable",
+      "data_type": "SByte",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "b_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/b_val",
+      "node_id": "ns=3;s=\"gTest\".\"b_val\"",
+      "node_class": "Variable",
+      "data_type": "Boolean",
+      "value": "False",
+      "writable": true,
+      "synthetic": false
+    }
+  ],
+  "variables_count": 6,
+  "variables": [
+    {
+      "name": "lr_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/lr_val",
+      "node_id": "ns=3;s=\"gTest\".\"lr_val\"",
+      "node_class": "Variable",
+      "data_type": "Double",
+      "value": "0.000",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "r_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/r_val",
+      "node_id": "ns=3;s=\"gTest\".\"r_val\"",
+      "node_class": "Variable",
+      "data_type": "Float",
+      "value": "0.000",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "di_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/di_val",
+      "node_id": "ns=3;s=\"gTest\".\"di_val\"",
+      "node_class": "Variable",
+      "data_type": "Int32",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "i_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/i_val",
+      "node_id": "ns=3;s=\"gTest\".\"i_val\"",
+      "node_class": "Variable",
+      "data_type": "Int16",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "si_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/si_val",
+      "node_id": "ns=3;s=\"gTest\".\"si_val\"",
+      "node_class": "Variable",
+      "data_type": "SByte",
+      "value": "0",
+      "writable": true,
+      "synthetic": false
+    },
+    {
+      "name": "b_val",
+      "path": "CATL_Rack_system/DataBlocksGlobal/gTest/b_val",
+      "node_id": "ns=3;s=\"gTest\".\"b_val\"",
+      "node_class": "Variable",
+      "data_type": "Boolean",
+      "value": "False",
+      "writable": true,
+      "synthetic": false
+    }
+  ],
+  "decoded_type": "",
+  "decoded_fields": [],
+  "decoded_error": "",
+  "truncated": false,
+  "max_depth": 8,
+  "max_nodes": 500
+}

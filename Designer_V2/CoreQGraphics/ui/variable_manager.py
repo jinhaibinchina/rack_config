@@ -220,6 +220,8 @@ class VariableDock(QDockWidget):
             ("删除", self.delete_selected, "删除选中变量；未选表行时删除当前变量组"),
             ("批量设置…", self.batch_setup, "给选中变量批量设置连接 / 采集参数"),
             ("导入 CSV…", self.import_csv, "从 CSV 导入变量（同名跳过）"),
+            ("导入 JSON…", self.import_json,
+             "从 OPC UA 节点结构 JSON 导入变量（同名跳过，类型/地址/读写自动映射）"),
             ("导出 CSV…", self.export_csv, "把全部变量导出为 CSV"),
         )
         for label, slot, tip in entries:
@@ -520,6 +522,22 @@ class VariableDock(QDockWidget):
             self.variablesChanged.emit()
         self.statusMessage.emit(
             f"已导入 {added} 个变量，跳过 {skipped} 行（同名或非法）", 4000)
+
+    def import_json(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入变量 JSON", "", "JSON 文件 (*.json)")
+        if not path:
+            return
+        try:
+            added, skipped = self.store.import_json(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "导入 JSON", str(exc))
+            return
+        self._refill()
+        if added:
+            self.variablesChanged.emit()
+        self.statusMessage.emit(
+            f"已导入 {added} 个变量，跳过 {skipped} 个（同名或非法）", 4000)
 
     def export_csv(self) -> None:
         path, _ = QFileDialog.getSaveFileName(

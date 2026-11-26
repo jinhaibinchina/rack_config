@@ -60,6 +60,7 @@ from .structure import (
     StructField,
     StructValue,
     StructureReader,
+    _builtin_type,
     is_builtin_datatype,
     is_struct_value,
 )
@@ -999,6 +1000,12 @@ class OpcUaManager(QObject):
                 # UDT 在本批里只查一次，StructureReader 还会跨批缓存定义。
                 dt_raw = datatypes[i] if i < len(datatypes) else None
                 dt_id = _unwrap(dt_raw) if dt_raw is not None else None
+                if isinstance(dt_id, ua.NodeId):
+                    # 内建类型顺手留下类型名（Boolean / Int16 / Float …）：
+                    # 结构导出 / 变量表导入要靠它映射数据类型，而不是去猜值。
+                    builtin = _builtin_type(dt_id)
+                    if builtin is not None:
+                        item["data_type"] = builtin.name
                 if isinstance(dt_id, ua.NodeId) and not is_builtin_datatype(dt_id):
                     key = dt_id.to_string()
                     if key not in struct_ids:

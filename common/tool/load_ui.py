@@ -4,7 +4,30 @@ from .uic_compat import loadUi as uic_loadUi
 
 
 
+import os
+import re
 import sys
+
+
+def _read_style_sheet(qss_file: str) -> str:
+    """读取 qss，并把相对 url(...) 解析为相对 qss 文件所在目录的绝对路径。
+
+    Qt 对 ``setStyleSheet(字符串)`` 里的相对 URL 是按进程 CWD 解析的，
+    从别的工作目录启动时图标加载失败（如 QSpinBox 箭头变占位小方框）。
+    绝对路径、qrc（:/...）保持原样。
+    """
+    with open(qss_file, 'r', encoding='utf-8') as f:
+        qss = f.read()
+    base_dir = os.path.dirname(os.path.abspath(qss_file)).replace('\\', '/')
+
+    def _absolute(match):
+        value = match.group(1).strip().strip('\'"')
+        if not value or value.startswith((':', '/')) or re.match(r'^[A-Za-z]+:', value):
+            return match.group(0)
+        path = os.path.normpath(os.path.join(base_dir, value)).replace('\\', '/')
+        return 'url(' + path + ')'
+
+    return re.sub(r'url\(([^)]*)\)', _absolute, qss)
 
 
 class LoadWidget(QWidget):
@@ -24,8 +47,7 @@ class LoadWidget(QWidget):
         # 设置QSS样式
         if qss_file:
             try:
-                with open(qss_file, 'r', encoding='utf-8') as f:
-                    self.setStyleSheet(f.read())
+                self.setStyleSheet(_read_style_sheet(qss_file))
             except Exception as e:
                 print(f"Failed to load QSS file: {str(e)}")
                 sys.exit(1)
@@ -52,8 +74,7 @@ class LoadDialog(QDialog):
         # 设置QSS样式
         if qss_file:
             try:
-                with open(qss_file, 'r', encoding='utf-8') as f:
-                    self.setStyleSheet(f.read())
+                self.setStyleSheet(_read_style_sheet(qss_file))
             except Exception as e:
                 print(f"Failed to load QSS file: {str(e)}")
                 sys.exit(1)
@@ -74,8 +95,7 @@ class LoadMainWindow(QMainWindow):
         # 设置QSS样式
         if qss_file:
             try:
-                with open(qss_file, 'r', encoding='utf-8') as f:
-                    self.setStyleSheet(f.read())
+                self.setStyleSheet(_read_style_sheet(qss_file))
             except Exception as e:
                 print(f"Failed to load QSS file: {str(e)}")
                 sys.exit(1)
