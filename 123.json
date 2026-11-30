@@ -1,0 +1,20 @@
+{
+    "sceneRect": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.0,
+        "height": 0.0
+    },
+    "variables": {
+        "groups": [
+            {
+                "id": "g1",
+                "name": "GlobalVars",
+                "variables": [],
+                "groups": [
+                    {
+                        "id": "g2",
+                        "name": "GVL_HMI",
+                        "variables": [
+                            {
+                                "name": 

@@ -55,8 +55,10 @@ from .widgets import (  # noqa: E402
     ControlProvider, DefaultControlProvider, WidgetHost,
 )
 from ..g_binding import (  # noqa: E402
-    BY_KEY, WRITABLE_FIELDS, coerce, is_readable, is_writable,
+    BY_KEY, DEFAULT_ACTION, EVENT_FIELDS, WRITABLE_FIELDS, coerce,
+    is_readable, is_writable,
 )
+from ..g_widgets import widget_variant  # noqa: E402
 
 
 def _first_signal(widget: Any, names: tuple[str, ...]):
@@ -552,6 +554,15 @@ class RuntimeStage(QObject):
 
                 # ---- 写方向 ------------------------------------------
                 if is_writable(norm) and field in WRITABLE_FIELDS:
+                    if field in EVENT_FIELDS:
+                        # 按钮事件：pressed/released/clicked → 置位/复位/翻转 Bool
+                        if (it.TYPE == "widget" and widget_variant(it.page_record())
+                                == "pushbutton"):
+                            action = str((entry or {}).get("action")
+                                         or DEFAULT_ACTION) \
+                                if isinstance(entry, dict) else DEFAULT_ACTION
+                            self._wire_button_event(iid, field, tag, action)
+                        continue
                     if spec.target == "control" and it.TYPE == "widget":
                         self._wire_control_write(iid, field, tag, apply)
                     elif field == "checked" and it.TYPE == "checkbox":
@@ -565,6 +576,8 @@ class RuntimeStage(QObject):
         ``widget`` 由 controlCreated 回调显式传入（此刻可能还没进 WidgetHost
         索引）；_load_page_bindings 时留空，从 WidgetHost 现查。
         """
+        if field in EVENT_FIELDS:
+            return   # 按钮事件走 _wire_button_event，不按控件值回写
         if widget is None:
             widget = self.widgets.control_of(iid)
         if widget is None:
@@ -590,6 +603,34 @@ class RuntimeStage(QObject):
         sig.connect(on_change)
         self._write_links.append({"iid": iid, "kind": "control",
                                   "signal": sig, "slot": on_change})
+
+    def _wire_button_event(self, iid: int, field: str, tag: str,
+                           action: str, widget: Any = None) -> None:
+        """按钮 pressed / released / clicked → 按 action 写 Bool tag。
+
+        按钮是自复位控件，没有“当前值”可读；翻转取 TagBus 最近一次值，
+        置位 / 复位直接写常量。真值是否生效由外部回推决定（与 TagBus 契约一致）。
+        """
+        if widget is None:
+            widget = self.widgets.control_of(iid)
+        sig = getattr(widget, field, None) if widget is not None else None
+        if sig is None or not hasattr(sig, "connect"):
+            return
+
+        def on_event(*_args, _w=widget, _t=tag, _a=action):
+            if self.tags.is_suppressed(_w):
+                return
+            if _a == "set":
+                value = True
+            elif _a == "reset":
+                value = False
+            else:
+                value = not bool(self.tags.value(_t, False))
+            self.tags.request_write(_t, bool(value))
+
+        sig.connect(on_event)
+        self._write_links.append({"iid": iid, "kind": "control",
+                                  "signal": sig, "slot": on_event})
 
     def _wire_checkbox_write(self, iid: int, tag: str, apply: str) -> None:
         """checkbox 图元：点击切换显示态并写出；需打开图元点击路由。"""
@@ -661,7 +702,11 @@ class RuntimeStage(QObject):
             if not tag:
                 continue
             apply = str((entry or {}).get("apply") or spec.apply)
-            self._wire_control_write(iid, field, tag, apply, widget=widget)
+            if field in EVENT_FIELDS:
+                action = str((entry or {}).get("action") or DEFAULT_ACTION)
+                self._wire_button_event(iid, field, tag, action, widget=widget)
+            else:
+                self._wire_control_write(iid, field, tag, apply, widget=widget)
 
     def bind(self, key: str, target: Any,
              apply: Callable[[Any, Any], None] | None = None) -> StageBinding:

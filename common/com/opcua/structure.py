@@ -189,6 +189,8 @@ class StructureReader:
         self.max_array = max(0, int(max_array))
         self._defs: dict[str, Any] = {}
         self._names: dict[str, str] = {}
+        self._qualified: dict[str, str] = {}
+        self._ns_names: dict[int, str] = {}
         self._enums: dict[str, dict[int, str] | None] = {}
 
     # ------------------------------------------------------------------
@@ -279,6 +281,61 @@ class StructureReader:
             pass
         self._names[key] = name
         return name
+
+    async def _namespace_label(self, index: int) -> str:
+        """命名空间索引 → 可读短名，取不到返回空串（全类型共享缓存）。"""
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return ""
+        if index <= 0:
+            return ""
+        if index not in self._ns_names:
+            label = ""
+            try:
+                uris = await self.client.get_namespace_array()
+                if 0 <= index < len(uris):
+                    label = str(uris[index] or "")
+            except Exception:  # noqa: BLE001 - 老服务端可能不支持
+                pass
+            if "://" in label:
+                # http://x/y/Z → Z；S7/TwinCAT 的命名空间 URI 常常就是
+                # 「标签通讯」这种短名，直接保留。
+                label = label.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+            self._ns_names[index] = label.strip()
+        return self._ns_names[index]
+
+    async def qualified_type_name(self, dt_id: ua.NodeId) -> str:
+        """DataType 的限定名，如 ``标签通讯.ST_AlarmShow``。
+
+        ``type_name()`` 只给裸 BrowseName，导出到变量表后分辨不出同名 UDT
+        属于哪个命名空间。这里优先认 DisplayName（现场多数直接带前缀），
+        否则用「命名空间短名.BrowseName」拼；BrowseName 自带前缀时不重复拼。
+        读不到任何元信息时退回裸名，不抛异常。
+        """
+        key = _nid_key(dt_id)
+        cached = self._qualified.get(key)
+        if cached is not None:
+            return cached
+        name = await self.type_name(dt_id)
+        qualified = name
+        try:
+            display_obj = await self.client.get_node(dt_id).read_display_name()
+            display = str(getattr(display_obj, "Text", "") or "").strip()
+        except Exception:  # noqa: BLE001
+            display = ""
+        if display and "." in display and (display.endswith(name) or name in display):
+            qualified = display
+        else:
+            try:
+                bname = await self.client.get_node(dt_id).read_browse_name()
+                prefix = await self._namespace_label(bname.NamespaceIndex)
+            except Exception:  # noqa: BLE001
+                prefix = ""
+            if prefix and prefix not in name:
+                qualified = f"{prefix}.{name}"
+        self._qualified[key] = qualified
+        return qualified
 
     async def is_structure(self, dt_id: ua.NodeId | None) -> bool:
         """DataType 是不是结构体——**不依赖变量当前值能不能读**。

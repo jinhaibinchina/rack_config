@@ -304,6 +304,9 @@ def _coerce(value: Any, vtype: ua.VariantType) -> Any:
     直接写 ``True`` 到 Int16 节点、或写 ``1`` 到 Boolean 节点，服务端会回
     ``BadTypeMismatch``。OPC UA 的写入类型必须和节点 DataType 对得上。
     """
+    if isinstance(value, (list, tuple)):
+        # 数组节点：逐元素收敛，别让 bool(value) / int(value) 把整组压成标量。
+        return [_coerce(item, vtype) for item in value]
     if vtype == ua.VariantType.Boolean:
         return bool(value)
     if vtype in (
@@ -347,7 +350,7 @@ async def _cancel_publish_loop(client: Client) -> None:
 class OpcConfig:
     """连接参数。字段名尽量贴着 asyncua，方便对照文档。"""
 
-    endpoint: str = "opc.tcp://127.0.0.1:4840"
+    endpoint: str = "opc.tcp://192.168.1.88:4840"
     #: 账号密码。S7-1500 的 OPC UA Server 默认不允许匿名访问；留空则匿名。
     user: str = ""
     password: str = ""
@@ -512,9 +515,9 @@ class OpcUaManager(QObject):
         if self._stopping.is_set():
             await client.disconnect()
             return
-        # 断线立即上报：watcher 最慢要等一个轮询周期，而 UI 上"灯还绿着但
-        # 数据已经不动了"比灯晚亮更难受。恢复走 watcher（asyncua 没有
-        # "重连成功"回调）。
+        # callback 负责补一条带异常类的断线明细；灯和 `_last_connected` 统一由
+        # `_state_watcher` 轮询维护（最慢 0.2s），避免两处写同一标志互相吞消息。
+        # asyncua 没有「重连成功」回调，恢复同样走 watcher。
         client.connection_lost_callback = self._on_connection_lost
         self._client = client
         # 结构体定义缓存按连接作废：DataTypeDefinition 是服务端的地址空间内容，
@@ -524,16 +527,23 @@ class OpcUaManager(QObject):
         self._emit(self.state_message, f"已连接 {self._cfg.endpoint}")
 
     async def _on_connection_lost(self, exc: BaseException) -> None:
-        if not self._last_connected:
-            return
-        self._last_connected = False
-        self._emit(self.connected_changed, False)
+        # 只补一条带异常类型的明细；`_last_connected` / `connected_changed` 统一由
+        # `_state_watcher` 维护。两处都写同一标志时，watcher 往往先一步把它置
+        # False，callback 就被 `if not self._last_connected: return` 吞掉——现场
+        # 日志只剩「连接已断开」，看不到真正的失败原因。
         # 带上异常类名：TimeoutError() 这种空消息，不写类名就完全看不出
         # 是「健康探测超时误判」还是「TCP 真的断了」。
         self._emit(
             self.state_message,
             f"连接中断: {type(exc).__name__}: {exc or '（无消息）'}，正在自动重连…",
         )
+        # asyncua 自动重连会换 session：旧 Node 句柄和 DataTypeDefinition 缓存
+        # 都绑在旧 session 上。这里就作废，`_reader_or_new()` / `_node_of()` 在
+        # 重连成功后自然重建。原先只在首连 `_connect_async()` 里建一次，重连
+        # 不经过那儿，缓存一直是旧的。
+        self._reader = None
+        with self._lock:
+            self._nodes.clear()
 
     async def _state_watcher(self) -> None:
         """周期检查底层状态，把「连上 / 断开 / 重连成功」统一转成信号。
@@ -952,7 +962,10 @@ class OpcUaManager(QObject):
         client = self._client
         if client is None:
             return
-        chunk = 400  # 服务端单次读有上限，切块更稳
+        # 服务端单次读有上限，切块更稳。400 在 S7-1500 上没问题，但汇川
+        # Inovance ARM Linux 这类嵌入式 Codesys Server 处理不过来会直接断开
+        # 通道（日志里的 transport lost），降到 100 换取稳定。
+        chunk = 100
         for start in range(0, len(node_ids), chunk):
             part = node_ids[start : start + chunk]
             try:
@@ -973,6 +986,19 @@ class OpcUaManager(QObject):
                 )
             except Exception:  # noqa: BLE001 - 读不到就退回只看值的老逻辑
                 datatypes = [None] * len(part)
+            # 数组维度（ValueRank + ArrayDimensions）：变量表导入要还原
+            # ``path[i,j]`` 这种多维下标，缺了它只能退化成 1D 元素 0 基。
+            # 有些服务端不给 ArrayDimensions，就只留 ValueRank。
+            try:
+                ranks = await client.uaclient.read_attributes(
+                    part, ua.AttributeIds.ValueRank
+                )
+                array_dims = await client.uaclient.read_attributes(
+                    part, ua.AttributeIds.ArrayDimensions
+                )
+            except Exception:  # noqa: BLE001 - 老服务端不支持时照常导出标量
+                ranks = [None] * len(part)
+                array_dims = [None] * len(part)
             reader = None
             struct_ids: dict[str, bool] = {}
             for i, (nid, dv, al, ual) in enumerate(
@@ -981,6 +1007,23 @@ class OpcUaManager(QObject):
                 item = by_id.get(nid.to_string())
                 if item is None:
                     continue
+                # 数组元信息：ArrayDimensions 是**各维长度**（如 [20, 10]），
+                # 不是上下界。变量表按它生成 0..N-1 的维度区间（OPC UA 数组
+                # 本来就是 0 基），导出 JSON 原样带出去。
+                rank_raw = ranks[i] if i < len(ranks) else None
+                rank = _unwrap(rank_raw) if rank_raw is not None else None
+                if rank is not None:
+                    try:
+                        item["value_rank"] = int(rank)
+                    except (TypeError, ValueError):
+                        pass
+                dims_raw = array_dims[i] if i < len(array_dims) else None
+                dims = _unwrap(dims_raw) if dims_raw is not None else None
+                if isinstance(dims, (list, tuple)) and dims:
+                    try:
+                        item["array_dimensions"] = [int(d) for d in dims]
+                    except (TypeError, ValueError):
+                        pass
                 try:
                     if dv.StatusCode.is_good():
                         item["value"] = _unwrap(dv)
@@ -1008,9 +1051,17 @@ class OpcUaManager(QObject):
                         item["data_type"] = builtin.name
                 if isinstance(dt_id, ua.NodeId) and not is_builtin_datatype(dt_id):
                     key = dt_id.to_string()
+                    if reader is None:
+                        reader = self._reader_or_new()
+                    # 自定义 DataType（UDT / 枚举 / 联合体）：把限定名带出去，
+                    # 例如「标签通讯.ST_AlarmShow」。变量表 JSON 导入靠它保留
+                    # 类型，不能只写内建名、更不能让导出文件这一列空着。
+                    item["data_type_node_id"] = key
+                    try:
+                        item["data_type"] = await reader.qualified_type_name(dt_id)
+                    except Exception:  # noqa: BLE001 - 元信息读不到退回裸名
+                        pass
                     if key not in struct_ids:
-                        if reader is None:
-                            reader = self._reader_or_new()
                         try:
                             struct_ids[key] = await reader.is_structure(dt_id)
                         except Exception:  # noqa: BLE001 - 定义读不到就按标量处理

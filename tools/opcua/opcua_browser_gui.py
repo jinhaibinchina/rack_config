@@ -76,9 +76,10 @@ from common.com.opcua import (
     is_standard_subtree,
     keep_alive_until_stopped,
 )
+from common.struct_type_hints import infer_struct_type
 from tools.opcua.opcua_json import build_unique_keys, clean_text, dump_json
 
-DEFAULT_ENDPOINT = "opc.tcp://127.0.0.1:4840"
+DEFAULT_ENDPOINT = "opc.tcp://192.168.1.88:4840"
 
 NODE_ROLE = Qt.ItemDataRole.UserRole
 
@@ -120,6 +121,95 @@ def _fmt(value: object, limit: int | None = None) -> str:
     return text[: limit - 3] + "..."
 
 
+def _array_dimensions(c: dict) -> list[int]:
+    """取节点的各维长度；真节点用读到的 ArrayDimensions，合成成员从值推。
+
+    OPC UA 的 ``ArrayDimensions`` 是**长度列表**（如 ``[20, 10]``），不是
+    上下界。变量表据此生成 0..N-1 的维度区间；两端都保底不写 0 维。
+    """
+    raw = c.get("array_dimensions")
+    if isinstance(raw, (list, tuple)) and raw:
+        try:
+            dims = [max(1, int(d)) for d in raw]
+            if dims:
+                return dims
+        except (TypeError, ValueError):
+            pass
+    if int(c.get("value_rank") or -1) < 1:
+        return []
+    value = c.get("value")
+    dims: list[int] = []
+    while isinstance(value, (list, tuple)) and value:
+        dims.append(len(value))
+        value = value[0]
+    return dims
+
+
+#: CODESYS / S7 把数组声明信息也暴露成子节点，它们不是 PLC 变量。
+_ARRAY_META_NAMES = frozenset(
+    ("dimensions", "indexmin", "indexmax", "dimension"))
+
+
+def _element_indices(name: str, var_name: str) -> list[int] | None:
+    """``name[i]`` / ``name[i,j]`` 子节点 → 下标列表；否则 None。"""
+    prefix = f"{var_name}["
+    if not name.startswith(prefix) or not name.endswith("]"):
+        return None
+    try:
+        indices = [int(p.strip()) for p in name[len(prefix):-1].split(",")]
+    except ValueError:
+        return None
+    return indices if indices and all(i >= 0 for i in indices) else None
+
+
+def _dims_from_elements(children: list[dict], var_name: str) -> list[list[int]]:
+    """从暴露出来的 ``name[i...]`` 子节点推 ``[[0, hi], ...]``。"""
+    maxima: list[int] = []
+    for child in children:
+        if not isinstance(child, dict):
+            continue
+        indices = _element_indices(str(child.get("name") or "").strip(), var_name)
+        if indices is None:
+            continue
+        if len(indices) > len(maxima):
+            maxima.extend([0] * (len(indices) - len(maxima)))
+        for axis, value in enumerate(indices):
+            maxima[axis] = max(maxima[axis], value)
+    return [[0, hi] for hi in maxima]
+
+
+def apply_array_meta(entry: dict, dims: list, first: dict | None,
+                     members: list | None = None) -> None:
+    """把从 ``name[i]`` 元素节点推出来的维度/元素类型/成员写回导出节点。
+
+    ``entry_of()`` 在 ``fetch()`` 之前生成，维度只能在这里回填；早先直接
+    改浏览字典导致导出节点丢维度，Object 数组文件夹被导入成空组行。
+
+    CODESYS 还会把数组元素本身也暴露成 Object 文件夹，结构体成员挂在
+    元素下面而不是数组变量下面。元素节点被过滤前，必须把**第一个有成员的
+    元素**的子节点提上来当数组变量的结构定义，否则导入后元素行无法展开
+    （截图里 ``Alarms2HMII[0]`` 没有展开三角就是这个原因）。
+    """
+    if not dims:
+        return
+    if not _array_dimensions(entry):
+        entry["array_dimensions"] = [hi - lo + 1 for lo, hi in dims]
+    entry["array_dims"] = dims
+    entry["value_rank"] = len(dims)
+    if first is not None:
+        entry["data_type"] = entry.get("data_type") \
+            or first.get("data_type") or ""
+        entry["data_type_node_id"] = entry.get("data_type_node_id") \
+            or first.get("data_type_node_id") or ""
+    if members and not entry.get("data_type"):
+        # CODESYS 的 UDT 数组元素是 Object，没有 DataType 属性，
+        # node_type() 也只给默认 VariantType（现场实测成 Int16）。
+        # 按成员签名找回 PLC 侧声明类型，别让类型列错成 Int16。
+        entry["data_type"] = infer_struct_type(members)
+    if members:
+        entry["children"] = list(entry.get("children") or []) + list(members)
+
+
 def _safe_key(name: str) -> str:
     base = re.sub(r"[^0-9A-Za-z_]+", "_", name).strip("_").lower()
     return base or "node"
@@ -134,7 +224,7 @@ class NodeBrowser(QMainWindow):
         user: str = "",
         password: str = "",
         timeout: float = 10.0,
-        watchdog: float = 5.0,
+        watchdog: float = 10.0,
     ) -> None:
         super().__init__()
         self.setWindowTitle("OPC UA 节点浏览器")
@@ -473,9 +563,16 @@ class NodeBrowser(QMainWindow):
         data = item.data(0, NODE_ROLE)
         if not data or data.get("_loaded"):
             return
+        # 断线窗口里别发请求：asyncua 会直接抛 Connection is not open，刷一屏
+        # 日志还把占位节点吃掉。保留 `_loaded=False` 和 "…"，重连后再展开重试。
+        if not self._mgr.is_connected():
+            return
+        children = self._browse(data["node_id"]) if data.get("node_id") else []
+        # 请求过程中断线的同样留着占位，别把这次失败当成「此节点无子节点」。
+        if not children and not self._mgr.is_connected():
+            return
         data["_loaded"] = True
         item.takeChildren()  # 去掉占位
-        children = self._browse(data["node_id"]) if data.get("node_id") else []
         for child in children:
             self._add_item(item, child)
         if not children:
@@ -856,27 +953,82 @@ class NodeBrowser(QMainWindow):
                 "path": path,
                 "node_id": nid,
                 "node_class": c.get("node_class", ""),
-                # 标量变量带内建类型名（Boolean / Int16 / Float …，见
+                # 标量变量带内建类型名（Boolean / Int16 / Float …），
+                # 用户自定义结构体带限定名（「标签通讯.ST_AlarmShow」，见
                 # _fill_variable_meta）；合成结构成员用解码时的 type_name。
-                # 变量表 JSON 导入靠这个字段映射数据类型。
+                # 变量表 JSON 导入靠这个字段映射 / 保留数据类型。
                 "data_type": c.get("data_type") or c.get("type") or "",
+                "data_type_node_id": str(c.get("data_type_node_id") or ""),
                 "value": c.get("text") or _fmt(c.get("value")),
                 "writable": bool(c.get("writable")),
                 "synthetic": bool(c.get("synthetic")),
+                # 数组元信息：真节点由 browse 层读 ValueRank / ArrayDimensions；
+                # 合成结构成员只有 rank，维度从值快照的形状推（rank>=1 且是
+                # list：第一层长度即第 0 维长度，嵌套 list 则逐层展开）。
+                "value_rank": int(c.get("value_rank") or -1),
+                "array_dimensions": _array_dimensions(c),
             }
             if c.get("node_class") == "Variable" and nid and nid not in seen:
                 seen.add(nid)
                 variables.append(dict(entry))
             return entry
 
-        def fetch(nid: str, path: str, depth: int) -> list[dict]:
+        def fetch(nid: str, path: str,
+                  depth: int) -> tuple[list, list, dict | None, list]:
+            """返回 ``(导出子节点, 维度, 首个元素, 数组元素结构成员)``。
+
+            维度/元素元信息必须**返回给调用方写进 entry**：``entry_of()`` 在
+            ``fetch()`` 之前就生成了，早先直接改父字典导致导出节点丢维度，
+            数组文件夹被导入成空组行（截图里的 Alarms2HMI/asManualServo）。
+            """
+            empty: tuple[list, list, dict | None, list] = ([], [], None, [])
             if depth > max_depth or counter[0] >= max_nodes:
                 truncated[0] = True
-                return []
+                return empty
             try:
                 kids = self._mgr.browse_children(nid)
             except Exception:  # noqa: BLE001 - 单个子树读不了不该中断整棵
-                return []
+                return empty
+            # CODESYS 数组的声明信息和元素都挂在节点下面，但它们不是 PLC 里
+            # 的真实变量：只拿元素下标推维度，不导出成独立变量行。
+            parent_name = path.rsplit("/", 1)[-1] if path else ""
+            elems = [
+                c for c in kids
+                if _element_indices(
+                    str(c.get("name") or "").strip(), parent_name) is not None
+            ]
+            dims = _dims_from_elements(elems, parent_name)
+            # 结构体成员挂在第一个元素节点下，元素被过滤前先提取出来，
+            # 作为数组变量的结构定义导出，导入后元素行才能展开成员。
+            # browse 层对变量子节点是**懒加载**： usually 只给 has_children，
+            # children 要展开时才请求。元素既然被过滤掉就永远不会触发展开，
+            # 这里必须主动 browse 一次第一个元素，否则成员树还是空的。
+            template = elems[0] if elems else None
+            member_nodes: list[dict] = []
+            if template is not None:
+                member_nodes = list(template.get("children") or [])
+                if not member_nodes and template.get("node_id"):
+                    try:
+                        member_nodes = self._mgr.browse_children(
+                            template["node_id"])
+                    except Exception:  # noqa: BLE001 - 结构读不到不影响数组
+                        member_nodes = []
+                # 元素自身如果是 Object，browse 回来的成员可能还带下一级
+                # has_children；expand() 会按需继续下钻。
+                members = [
+                    expand(sub, f"{path}/{template['name']}/{sub['name']}",
+                           depth + 1)
+                    for sub in member_nodes
+                ]
+            else:
+                members = []
+            kids = [
+                c for c in kids
+                if str(c.get("name") or "").strip().casefold()
+                not in _ARRAY_META_NAMES
+                and _element_indices(
+                    str(c.get("name") or "").strip(), parent_name) is None
+            ]
             out = []
             for c in kids:
                 if counter[0] >= max_nodes:
@@ -884,7 +1036,20 @@ class NodeBrowser(QMainWindow):
                     break
                 counter[0] += 1
                 out.append(expand(c, f"{path}/{c['name']}", depth))
-            return out
+            first_meta = elems[0] if elems else None
+            # CODESYS 有时把数组元素建成 Object 文件夹，browse 层没有
+            # DataType；按需补查一次类型名，别让整列类型空着。
+            if first_meta and not first_meta.get("data_type") \
+                    and first_meta.get("node_class") != "Object" \
+                    and first_meta.get("node_id"):
+                try:
+                    inferred = self._mgr.node_type(first_meta["node_id"])
+                    if inferred:
+                        first_meta = dict(first_meta)
+                        first_meta["data_type"] = inferred
+                except Exception:  # noqa: BLE001 - 类型查不到不影响结构导出
+                    pass
+            return out, dims, first_meta, members
 
         def expand(c: dict, path: str, depth: int) -> dict:
             entry = entry_of(c, path)
@@ -895,11 +1060,17 @@ class NodeBrowser(QMainWindow):
                     expand(sub, f"{path}/{sub['name']}", depth + 1) for sub in pre
                 ]
             elif sub_id and c.get("has_children") and not c.get("synthetic"):
-                entry["children"] = fetch(sub_id, path, depth + 1)
+                kids, dims, first, members = fetch(sub_id, path, depth + 1)
+                entry["children"] = kids
+                apply_array_meta(entry, dims, first, members)
             return entry
 
         with self._busy():
-            children = fetch(node_id, root_path, 1)
+            children, root_dims, root_first, root_members = \
+                fetch(node_id, root_path, 1)
+            if root_members:
+                children = children + root_members
+            apply_array_meta(data, root_dims, root_first, root_members)
             # Object / 文件夹节点没有 DataType 属性，调 read_structure 只会报
             # BadAttributeIdInvalid，看着像故障。只对「确实是结构体」的变量解。
             decoded: dict = {"type": "", "fields": [], "error": ""}
@@ -922,9 +1093,15 @@ class NodeBrowser(QMainWindow):
             "children": children,
             "variables_count": len(variables),
             "variables": variables,
-            "decoded_type": decoded.get("type", ""),
+            # 根节点自身若是 UDT，用浏览层的限定名（带命名空间前缀），
+            # 解码器给的裸 BrowseName 只作兜底。
+            "decoded_type": data.get("data_type") or decoded.get("type", ""),
             "decoded_fields": decoded.get("fields", []),
             "decoded_error": decoded.get("error", ""),
+            # 根节点自身就是数组文件夹时，把从元素下标推出来的维度带出去，
+            # 变量表导入据此只生成一个数组变量，不导出元数据/元素节点。
+            "array_dimensions": _array_dimensions(data),
+            "array_dims": data.get("array_dims") or [],
             "truncated": truncated[0],
             "max_depth": max_depth,
             "max_nodes": max_nodes,
@@ -972,8 +1149,8 @@ def main() -> int:
         help="底层请求/握手超时秒数（真机慢网络调大，默认 10）",
     )
     parser.add_argument(
-        "--watchdog", type=float, default=5.0,
-        help="健康探测周期秒数，同时也是探测超时（真机误判掉线时调大，默认 5）",
+        "--watchdog", type=float, default=10.0,
+        help="健康探测周期秒数，同时也是探测超时（真机误判掉线时调大，默认 10）",
     )
     parser.add_argument("--autoconnect", action="store_true", help="启动后立即连接")
     parser.add_argument(

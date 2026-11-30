@@ -21,6 +21,7 @@ import copy
 import json
 import math
 import os
+import tempfile
 
 from PySide6.QtCore import QPointF, QRectF, Signal
 from PySide6.QtGui import QBrush, QColor, QPainterPath
@@ -264,8 +265,23 @@ class GraphicsScene(QGraphicsScene):
         header = self.page_data()
         out_dir = os.path.dirname(os.path.abspath(target))
         os.makedirs(out_dir, exist_ok=True)
-        with open(target, "w", encoding="utf-8") as f:
-            json.dump(header, f, ensure_ascii=False, indent=4)
+        # 先在内存里完成序列化 + UTF-8 编码，再写临时文件原子替换。
+        # 老实现 open(path,"w") 先截断原文件：一旦 json.dump 中途抛异常
+        # （典型是脏数据里的孤立代理字符），场景文件就只剩半截 JSON。
+        payload = json.dumps(header, ensure_ascii=False, indent=4).encode("utf-8")
+        fd, tmp_path = tempfile.mkstemp(
+            dir=out_dir, prefix="." + os.path.basename(target) + ".",
+            suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(payload)
+            os.replace(tmp_path, target)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
         # page_data() 里 _geo_dirty 的图元是用实时变换重算出的临时记录落盘的，
         # _page 仍留旧坐标。把这份「真正写盘的记录」回写给图元再清脏，否则
         # 下一次保存走 to_page_record 的未编辑分支会回退到旧坐标，出现「同一

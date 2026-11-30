@@ -15,10 +15,10 @@ from __future__ import annotations
 from PySide6.QtCore import QFileInfo, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
     QListWidget, QPushButton, QSplitter, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-    QWidget,
+    QTableWidgetItem, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 # 纯控件层：与旧属性面板共用，零业务依赖
@@ -37,12 +37,16 @@ from ..g_style import (
     parse_color,
 )
 from ..g_widgets import (
-    WIDGET_DEFAULTS, WIDGET_VARIANTS, WIDGET_VARIANT_LABELS, normalize_variant,
+    WIDGET_DEFAULTS, WIDGET_VARIANTS, WIDGET_VARIANT_LABELS,
+    normalize_variant, widget_variant,
 )
 from ..g_binding import (
-    APPLY_KINDS, DEFAULT_APPEARANCE_RANGES, MODE_KINDS, WRITABLE_FIELDS,
-    bindables_for, compatible_types, normalize_ranges,
+    ACTION_KINDS, APPLY_KINDS, DEFAULT_ACTION, DEFAULT_APPEARANCE_RANGES,
+    EVENT_FIELDS,
+    MODE_KINDS, WRITABLE_FIELDS, bindables_for, compatible_types,
+    normalize_ranges,
 )
+from .variable_picker import VariablePickerDialog
 
 PAGE_ROLE = Qt.UserRole
 
@@ -91,6 +95,9 @@ class PropertyPanel(QWidget):
         # 存量页面里的自由字符串 tag 也不会被过滤误伤。
         self._variable_names: list[str] = []
         self._variable_types: dict[str, str] = {}
+        # 变量组层级快照（tree_snapshot）：给「…」变量选择器建树的纯数据，
+        # 不传就没有树可选（外部直接调 set_variable_names 的场景）。
+        self._variable_tree: dict | None = None
         # 最近一次灌入是否带类型信息；带才启用候选过滤（主窗口总会带，
         # 外部直接调 set_variable_names(names) 不传类型时不过滤）
         self._type_filter_active = False
@@ -133,17 +140,20 @@ class PropertyPanel(QWidget):
             scene.geometryChanged.connect(self.refresh_geometry)
         self.update_for_selected(None)
 
-    def set_variable_names(self, names, types=None) -> None:
-        """更新「属性 → 变量 tag」下拉的候选（名 + 类型），原地刷新绑定页。
+    def set_variable_names(self, names, types=None, tree: dict | None = None) -> None:
+        """更新「属性 → 变量 tag」下拉的候选（名 + 类型 + 组树），原地刷新。
 
         刷新时保留每个下拉当前文本：正在输入的 tag、以及不在变量表里的
         存量自由字符串 tag 都不会丢。``types`` 是 {变量名: 数据类型}，
-        供各属性按兼容类型过滤候选（手填路径不拦）。
+        供各属性按兼容类型过滤候选（手填路径不拦）。``tree`` 是
+        ``VariableStore.tree_snapshot()`` 的层级快照，给变量选择器用。
         """
         self._variable_names = sorted({str(n) for n in (names or ()) if str(n)})
         self._type_filter_active = types is not None
         if types is not None:
             self._variable_types = {str(k): str(v) for k, v in types.items()}
+        if tree is not None:
+            self._variable_tree = tree
         for combo, field in self._bind_tag_combos:
             self._fill_tag_combo(combo, combo.currentText().strip(), field)
 
@@ -755,12 +765,18 @@ class PropertyPanel(QWidget):
                 combo.addItem(name, name)
             if current and combo.findText(current) < 0:
                 combo.addItem(current, current)
-            combo.setCurrentText(current)
+            # 可编辑 QComboBox 的 setCurrentText 只改编辑文本、不选中条目，
+            # 必须显式 setCurrentIndex——否则索引停在「（不绑定）」，
+            # 失焦触发 editingFinished 会把存量绑定误清掉。
+            idx = combo.findText(current)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
         finally:
             combo.blockSignals(False)
 
-    def _make_tag_combo(self, it, spec, current_tag: str) -> QComboBox:
-        """变量下拉：可编辑，候选来自变量管理界面；选变量或手填 tag 都允许。
+    def _make_tag_combo(self, it, spec, current_tag: str) -> QWidget:
+        """变量下拉 + 「…」选择器按钮；下拉本体对象名仍是 ``bindTag_<属性>``。
+
+        下拉可编辑，候选来自变量管理界面；选变量或手填 tag 都允许。
 
         候选按该属性的兼容类型过滤（不兼容的变量不列出，手填不受限）。
         对象名沿用 ``bindTag_<属性>`` 便于自动化定位。提交走两处：
@@ -791,16 +807,51 @@ class PropertyPanel(QWidget):
             editor.editingFinished.connect(
                 lambda c=combo, f=spec.key: self._commit_tag(it, c, f))
         self._bind_tag_combos.append((combo, spec.key))
-        return combo
+        # 「…」按钮：弹变量选择器（组树 + 数组元素），选中的 tag 回写下拉
+        pick = QToolButton()
+        pick.setObjectName(f"bindPick_{spec.key}")
+        pick.setText("…")
+        pick.setToolTip("打开变量选择器：按变量组树浏览，数组变量可挑选元素")
+        pick.clicked.connect(
+            lambda _checked=False, c=combo, f=spec.key:
+            self._open_variable_picker(it, c, f))
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        row.addWidget(combo, 1)
+        row.addWidget(pick)
+        return box
 
     def _page_bindings(self, it) -> PropertyPage:
         page = PropertyPage()
         card = self._card(page, "属性 → 变量 tag")
         specs = bindables_for(it.TYPE)
+        # 事件行只对按钮图元可见；其它 widget 变体没有 pressed/released/clicked。
+        if it.TYPE == "widget" and widget_variant(it.page_record()) != "pushbutton":
+            specs = [s for s in specs if s.key not in EVENT_FIELDS]
         current = it.bindings()
         for spec in specs:
             row = current.get(spec.key, {})
             tag_edit = self._make_tag_combo(it, spec, str(row.get("tag", "")))
+
+            if spec.key in EVENT_FIELDS:
+                # 按钮事件：变量必须是 Bool，方向固定只写，动作决定写什么值。
+                action_combo = QComboBox()
+                action_combo.setObjectName(f"bindAction_{spec.key}")
+                for value, label in ACTION_KINDS:
+                    action_combo.addItem(label, value)
+                cur_action = str(row.get("action") or "toggle")
+                aidx = action_combo.findData(cur_action)
+                action_combo.setCurrentIndex(aidx if aidx >= 0 else 0)
+                if row.get("tag"):
+                    action_combo.currentIndexChanged.connect(
+                        lambda _i, c=action_combo, f=spec.key:
+                        self._commit_action(it, c, f))
+                else:
+                    action_combo.setEnabled(False)
+                card.add_row((spec.label, tag_edit), ("动作", action_combo))
+                continue
 
             if spec.key == "appearance":
                 # 外观变化：值类型恒为「外观变化」、恒只读（无用户写入口），
@@ -856,6 +907,12 @@ class PropertyPanel(QWidget):
         card.add_hint(
             "只有控件文本 / 控件数值 / 勾选状态三种属性能打开「读写 / 只写」——它们是运行态"
             "用户能产生新值的入口；其余属性恒为只读。未填 tag 前值类型 / 方向 / 区间表置灰。")
+        card.add_hint(
+            "按钮（pushbutton）额外有「按下时 / 释放时 / 单击时」三行：只接受 Bool 变量，"
+            "方向固定只写；动作可选置位(True) / 复位(False) / 翻转，运行态按事件写变量。")
+        card.add_hint(
+            "X / Y 偏移：绑数值变量，运行态把图元中心移到「设计态初始中心 + 偏移」，"
+            "偏移是场景坐标增量；只改实时变换，不改写设计数据。")
         return page
 
     # ------------------------------------------------------------------
@@ -996,9 +1053,36 @@ class PropertyPanel(QWidget):
             # 下拉失焦与点选可能各触发一次；tag 没变就不提交，
             # 避免凭空多一个撤销点 / 脏标记
             return
-        self._commit(lambda: it.set_binding(field, tag))
+        if field in EVENT_FIELDS:
+            old_action = str(it.bindings().get(field, {}).get("action")
+                             or DEFAULT_ACTION)
+            self._commit(lambda: it.set_binding(
+                field, tag, apply="bool", mode="w", action=old_action))
+        else:
+            self._commit(lambda: it.set_binding(field, tag))
         # 绑定状态变了（新增 / 清空 tag），重建面板以刷新各下拉可用性
         QTimer.singleShot(0, lambda: self.update_for_selected(it))
+
+    def _open_variable_picker(self, it, combo, field: str) -> None:
+        """「…」按钮：弹变量选择器（组树 + 数组元素明细），选中回写并提交。
+
+        类型过滤与下拉同一口径（COMPATIBLE_TYPES）；手填路径不受影响。
+        """
+        allowed = compatible_types(field)
+        if not self._type_filter_active:
+            allowed = None
+        dialog = VariablePickerDialog(self._variable_tree, allowed, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        tag = dialog.selected_tag().strip()
+        if not tag or tag == combo.currentText().strip():
+            return
+        idx = combo.findText(tag)
+        if idx < 0:
+            combo.addItem(tag, tag)   # 数组元素 tag 不在候选里，补一项再选中
+            idx = combo.count() - 1
+        combo.setCurrentIndex(idx)   # 可编辑下拉：setCurrentText 不选中条目
+        self._commit_tag(it, combo, field)
 
     def _commit_apply(self, it, combo, field: str) -> None:
         apply = str(combo.currentData() or "text")
@@ -1007,6 +1091,14 @@ class PropertyPanel(QWidget):
     def _commit_mode(self, it, combo, field: str) -> None:
         mode = str(combo.currentData() or "r")
         self._commit(lambda: it.set_binding(field, it.binding_tag(field), mode=mode))
+
+    def _commit_action(self, it, combo, field: str) -> None:
+        """按钮事件动作：置位 / 复位 / 翻转，只在绑定了 tag 时由面板触发。"""
+        action = str(combo.currentData() or DEFAULT_ACTION)
+        old = it.bindings().get(field) or {}
+        self._commit(lambda: it.set_binding(
+            field, it.binding_tag(field), apply="bool", mode="w",
+            action=action, ranges=old.get("ranges")))
 
     # ------------------------------------------------------------------
     # 类型特有页

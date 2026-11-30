@@ -23,6 +23,9 @@
 - **增量刷新**：`structureChanged`/`itemChanged(ids)`；写操作走 `emit_structure_changed()`/`emit_items_changed(ids)`；`_after_edit()` 只剩 `history.commit()`（~43ms，P0-1 未做）；验证几何变化**必须用 `moveBy`**（设计态 `set_page_center` 对带父项被拒→假绿）
 - **布尔** rect/circle/triangle/polygon/path 场景坐标并交差，空结果原子失败不占 ID；`path_segments+path_fill_rule` 保留曲线/孔洞；所有变换必须同步 c1/c2；单图元与组均可存 `toolbox_templates.json`，门禁 `verify_core_qgraphics_boolean.py`
 - **贝塞尔** `bezier` 继承 `PathItem`，真值 `path_segments` 的 move+curve；四击落子、开放不填充、不参与布尔；`map_path`/`shift_segments` 已同步 c1/c2，**别改回折线化**
+- **变量导入写盘**：OPC UA 老导出（`globalvars_structure.json`/`globalvars_poppick.json`）含 surrogateescape 孤立代理字符，`import_json` 必须 `sanitize_surrogates()` 归一化、`VariableStore.to_page()` 再兜一层；`GraphicsScene.save_page()` 禁止 `open(path,"w")+json.dump`（异常会把场景截成半截），改为内存编码 UTF-8 → 临时文件 → `os.replace` 原子替换；门禁 `tools/verify_designer_v2_variables.py` 第 14 组覆盖
+- **按钮事件绑定**：`pressed/released/clicked` 属 `EVENT_FIELDS`，只兼容 Bool、固定 `mode='w'`，binding 里多存 `action=set|reset|toggle`（缺省 toggle）；属性面板只对 `pushbutton` 显示这三行+动作下拉；`RuntimeStage._wire_button_event()` 连 QPushButton 真信号，置位/复位写常量，翻转取 `TagBus.value(tag)`，发出 `writeRequested` 不直接改 `_values`；门禁 `verify_designer_v2_variables.py` 第 15 组
+- **位置偏移绑定**：新增 `offsetX/offsetY` 可绑定项（数值型），语义=设计态初始中心 + 场景坐标偏移；`RuntimeElement._adopt()` 抓 `_page` 初始中心基线，`apply_position_offset()` 直接 `it.setPos(it.pos()+delta)`（**别用 set_page_center**，会写 `_page`），并把自身+后代 `_page` 快照还原、`mark_clean()`、清 `scene._modified`；验证实时位置要用 `live_page_pose()`，`get_scene_center_pos()` 读的是设计值；门禁 `verify_designer_v2_variables.py` 第 16 组
 
 # 适配层（rack / safety）
 - 几何一律 page 坐标；`change_position(pos)` 对齐左上角：`delta=pos-tl` → `setPos(item.pos()+proj.delta(delta))`
@@ -45,6 +48,9 @@
 - 整页控件挂 widget 图元（`servo_panel.py`）：`signature()` 固定，`controlCreated`/`controlDestroyed` 清引用；`FixtureRuntime(panel_provider=...)` 可换任意 QWidget 或外部 C++ 窗口
 
 # 落地项目
+- `App_Demo2/`：`python -m App_Demo2`（默认本地仿真 4842，`--mode device` 连场景 PLC），门禁 `tools/verify_app_demo2.py`
+  - 数组元素绑定：OPC UA 只有基础数组节点，绑定 tag 的 `base[i,j]` 是派生行；`scene_variables.py` 解析 `array_dims` + `ArrayRef`，`VariableSpec.element_value/set_element_value` **同时兼容扁平 list 与真机回传的 list[list] 二维嵌套**（按 dims 取 offsets，别用 flat_index 取到整行），`opcua_bridge.py` 订阅基础节点后展开标量推 `TagBus`，写派生 tag 则整组写回；仿真服务按 `array_count` 建数组节点
+  - `common/com/opcua._coerce()` 遇到 list/tuple 必须逐元素收敛，否则 `bool(list)` 把数组写压成标量
 - `App_test_fixture/`：`python -m App_test_fixture.fixture_app --source demo|none|modbus`，门禁 `tools/verify_test_fixture.py`；面板字段表 `AXIS_*_FIELDS`→`PanelSpec.from_config()`→`ServoAxisPanel.__init__` 三处解包须同形（3 元组）
 - 离屏渲染中文变 □ → `fixture_app.ensure_cjk_fonts()` 手动加载 `msyh.ttc`/`simhei.ttf`
 - `App_PopPick_V2/`：`PopPickRuntime` = stage + `PageSnapshots` + `HmiPagesHost`，框架零改动；门禁 `tools/verify_pop_pick_v2.py`（几何对拍 0）

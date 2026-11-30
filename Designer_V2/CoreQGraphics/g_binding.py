@@ -58,9 +58,16 @@ BINDABLE_PROPERTIES: tuple[BindableProperty, ...] = (
     BindableProperty("checked", "勾选状态", "bool", "element", ("checkbox",)),
     BindableProperty("visible", "可见性", "bool", "element"),
     BindableProperty("appearance", "外观变化", "color_anim", "element"),
+    # 位置偏移：相对设计态初始中心的场景坐标增量（X / Y 分开绑定）。
+    BindableProperty("offsetX", "X 偏移（场景）", "number", "element"),
+    BindableProperty("offsetY", "Y 偏移（场景）", "number", "element"),
     BindableProperty("font_size", "字号", "number", "element", ("text",)),
     BindableProperty("widgetText", "控件文本", "text", "control", ("widget",)),
     BindableProperty("widgetValue", "控件数值", "number", "control", ("widget",)),
+    # 按钮事件：只写 Bool 变量，三行在属性面板里靠 EVENT_FIELDS 限定到 pushbutton。
+    BindableProperty("pressed", "按下时", "bool", "control", ("widget",)),
+    BindableProperty("released", "释放时", "bool", "control", ("widget",)),
+    BindableProperty("clicked", "单击时", "bool", "control", ("widget",)),
 )
 
 BY_KEY: dict[str, BindableProperty] = {p.key: p for p in BINDABLE_PROPERTIES}
@@ -81,8 +88,14 @@ COMPATIBLE_TYPES: dict[str, frozenset[str]] = {
     "visible": frozenset(BOOL_TYPES),
     "appearance": frozenset(BOOL_TYPES + NUMERIC_TYPES),
     "font_size": frozenset(NUMERIC_TYPES),
+    "offsetX": frozenset(NUMERIC_TYPES),
+    "offsetY": frozenset(NUMERIC_TYPES),
     "widgetText": frozenset(TEXTUAL_TYPES),
     "widgetValue": frozenset(NUMERIC_TYPES),
+    # 按钮事件只接受 Bool 变量：下拉/选择器都按这个口径过滤。
+    "pressed": frozenset(BOOL_TYPES),
+    "released": frozenset(BOOL_TYPES),
+    "clicked": frozenset(BOOL_TYPES),
 }
 
 
@@ -111,11 +124,22 @@ MODE_KINDS: tuple[tuple[str, str], ...] = (
 MODE_LABELS: dict[str, str] = dict(MODE_KINDS)
 DEFAULT_MODE = "r"
 
+# 按钮事件：按下 / 释放 / 单击 → 按 action 置位 / 复位 / 翻转 Bool 变量。
+EVENT_FIELDS: tuple[str, ...] = ("pressed", "released", "clicked")
+ACTION_KINDS: tuple[tuple[str, str], ...] = (
+    ("set", "置位（True）"),
+    ("reset", "复位（False）"),
+    ("toggle", "翻转"),
+)
+ACTION_LABELS: dict[str, str] = dict(ACTION_KINDS)
+DEFAULT_ACTION = "toggle"
+
 # 只有这些属性在运行时有"用户交互产出值"的入口，可打开反向写：
-#   checked → checkbox 图元点击切换；widgetText/widgetValue → 真实控件编辑。
+#   checked → checkbox 图元点击切换；widgetText/widgetValue → 真实控件编辑；
+#   pressed/released/clicked → 按钮事件按 action 写 Bool 变量。
 # 其余属性即使设成 rw 也不会有写事件（纯显示），面板对它们隐藏方向下拉。
 WRITABLE_FIELDS: frozenset[str] = frozenset(
-    {"checked", "widgetText", "widgetValue"})
+    {"checked", "widgetText", "widgetValue", *EVENT_FIELDS})
 
 
 def bindables_for(type_name: str) -> list[BindableProperty]:
@@ -125,11 +149,12 @@ def bindables_for(type_name: str) -> list[BindableProperty]:
 
 
 def normalize_binding(entry: Any, default_apply: str = "text") -> dict:
-    """把一条绑定规格规范成 ``{"tag", "apply", "mode"}``（+ 可选 ``ranges``）。
+    """把一条绑定规格规范成 ``{"tag", "apply", "mode"}``（+ 可选 ``ranges`` / ``action``）。
 
     ``mode`` 缺省 ``"r"``（只读），因此存量页面里没有这个键的绑定行为不变。
-    ``appearance`` 绑定的 ``ranges`` 列表原样规范化后透传；其余绑定不带
-    这个键，保持存量记录逐字段 round-trip。
+    ``appearance`` 绑定的 ``ranges`` 列表原样规范化后透传；按钮事件的
+    ``action``（set/reset/toggle）仅在显式给出时保留。其余绑定不带这些键，
+    保持存量记录逐字段 round-trip。
     """
     if isinstance(entry, str):
         return {"tag": entry, "apply": default_apply, "mode": DEFAULT_MODE}
@@ -144,6 +169,9 @@ def normalize_binding(entry: Any, default_apply: str = "text") -> dict:
         out: dict = {"tag": tag, "apply": apply, "mode": mode}
         if "ranges" in entry:
             out["ranges"] = normalize_ranges(entry.get("ranges"))
+        action = str(entry.get("action") or "").strip().lower()
+        if action in ACTION_LABELS:
+            out["action"] = action
         return out
     return {"tag": "", "apply": default_apply, "mode": DEFAULT_MODE}
 

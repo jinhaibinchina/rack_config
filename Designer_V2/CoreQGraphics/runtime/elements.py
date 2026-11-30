@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 import sys
@@ -144,6 +145,8 @@ class RuntimeElement(QObject):
         self._readonly = False
         self._motion_cache = False
         self._visibility_snapshot: dict[int, bool] = {}
+        self._bind_base_center: QPointF | None = None
+        self._bind_offsets: dict[str, float] = {"offsetX": 0.0, "offsetY": 0.0}
         self._detached = False
 
     # -- 附着 / 生命周期 ------------------------------------------------
@@ -171,6 +174,10 @@ class RuntimeElement(QObject):
         if reset_visibility:
             self._self_visible = bool(item.get_visibility())
             self._visibility_snapshot.clear()
+        # 位置绑定以设计态 _page 初始中心为基准，运行态改位不写 _page。
+        cx, cy = item.page_center()
+        self._bind_base_center = QPointF(float(cx), float(cy))
+        self._bind_offsets = {"offsetX": 0.0, "offsetY": 0.0}
 
     def _detach(self) -> None:
         self._detached = True
@@ -615,6 +622,56 @@ class RuntimeElement(QObject):
         if it is not None:
             it.set_page_field("context", "" if value is None else str(value))
 
+    # -- 变量绑定：位置偏移 -------------------------------------------
+    def apply_position_offset(self, field: str, value: Any) -> bool:
+        """把图元中心移到「设计态初始中心 + 偏移」（场景坐标），不写 ``_page``。
+
+        X / Y 两路偏移独立记账，只改Qt实时变换；父图元刚体联动到后代时
+        会顺带写脏 ``_page`` / 场景脏标记，这里统一快照还原，保证
+        ``page_data()`` 与磁盘 JSON 始终逐字段一致。
+        """
+        it = self.item()
+        if it is None or field not in self._bind_offsets:
+            return False
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            number = 0.0
+        if self._bind_base_center is None:
+            cx, cy = it.page_center()
+            self._bind_base_center = QPointF(float(cx), float(cy))
+        self._bind_offsets[field] = number
+        base = self._bind_base_center
+        target = QPointF(base.x() + self._bind_offsets["offsetX"],
+                         base.y() + self._bind_offsets["offsetY"])
+        cx, cy = it.live_page_pose()[:2]
+        dx, dy = target.x() - cx, target.y() - cy
+        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+            return True
+
+        scene = self._registry.scene
+        affected = [it]
+        if scene is not None and hasattr(scene, "index"):
+            try:
+                affected.extend(scene.index.descendants(it.item_id))
+            except (AttributeError, RuntimeError):
+                pass
+        snapshot = {x.item_id: copy.deepcopy(x._page) for x in affected}
+        try:
+            # 用 pos() 而不是 scenePos()：自定义支点 + 旋转时两者差一个
+            # 「绕支点那一转」，拿 scenePos 做基准会越挪越偏。
+            it.setPos(it.pos() + QPointF(dx, dy))
+        finally:
+            for x in affected:
+                x._page.clear()
+                x._page.update(snapshot.get(x.item_id, {}))
+                x.mark_clean()
+            if scene is not None and hasattr(scene, "_modified"):
+                scene._modified = False
+        self._registry.widget_host.align(self._item_id)
+        it.update()
+        return True
+
     # -- 变量绑定：运行态显示写入（不污染设计数据） --------------------
     def apply_binding(self, field: str, value: Any, apply: str,
                       ranges: Any = None) -> bool:
@@ -678,6 +735,8 @@ class RuntimeElement(QObject):
             it._style.stroke_width = max(0.0, float(v))
         elif key == "cornerRadius":
             it._style.corner_radius = max(0.0, float(v))
+        elif key in ("offsetX", "offsetY"):
+            return self.apply_position_offset(key, v)
         elif key == "font_size":
             it._style.font_size = max(0.0, float(v))
         else:
