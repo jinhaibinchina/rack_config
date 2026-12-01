@@ -38,8 +38,8 @@ from typing import NamedTuple
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QLabel, QLineEdit, QProgressBar, QPushButton,
-    QSlider, QSpinBox, QTextEdit, QWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QLabel, QLineEdit, QProgressBar,
+    QPushButton, QSlider, QSpinBox, QTextEdit, QWidget,
 )
 
 # 前 7 项顺序与旧 Core ``WIDGET_CONTROL_TYPES`` 一致；后 2 项是 CoreQGraphics
@@ -151,6 +151,205 @@ def widget_spin_config(text: str) -> tuple[int, int, int]:
     return mn, mx, value
 
 
+# ----------------------------------------------------------------------
+# spinbox 数值格式：格式类型 / 小数位 / 字符域长度 / 自动补零
+# ----------------------------------------------------------------------
+# 这四行与 min/max/value 一样都是 ``widgetText`` 的 key=value 行，不新增顶层
+# 字段、不碰几何。缺省值与旧行为逐字一致（十进制 / 0 位小数 / 不补宽 / 不补
+# 零），因此存量页面一行不变、round-trip 零改动。见 ``SpinFormat``。
+SPIN_NOTATION_DECIMAL = "decimal"
+SPIN_NOTATION_SCIENTIFIC = "scientific"
+SPIN_NOTATION_KEYS = (SPIN_NOTATION_DECIMAL, SPIN_NOTATION_SCIENTIFIC)
+SPIN_NOTATION_LABELS = {
+    SPIN_NOTATION_DECIMAL: "十进制",
+    SPIN_NOTATION_SCIENTIFIC: "科学计数",
+}
+_SPIN_TRUE = frozenset(("1", "true", "yes", "on", "是", "补零"))
+
+#: 四个格式键的缺省值（字符串口径，用于「缺省不补键」写回）。
+SPIN_FORMAT_DEFAULTS: dict[str, str] = {
+    "notation": SPIN_NOTATION_DECIMAL,
+    "decimals": "0",
+    "width": "0",
+    "zeropad": "0",
+}
+SPIN_FORMAT_KEYS = tuple(SPIN_FORMAT_DEFAULTS)
+
+
+class SpinFormat(NamedTuple):
+    """spinbox 的完整数值格式（``widgetText`` 解析结果）。
+
+    ``minimum`` / ``maximum`` / ``value`` 为浮点：旧页面只有整数行时解析成
+    整数值（如 ``62.0``），格式化输出仍按缺省 0 位小数 → ``"62"``，与旧
+    ``widget_spin_config`` 完全一致。``min > max`` 交换、``value`` clamp 沿用
+    同一口径；``decimals`` 限制 0..6，``width`` 限制 0..40 防病态输入。
+
+    ``capacity_maximum`` 是由字符域长度 / 小数位推导出的容量上限（见
+    :func:`derived_spin_maximum`），``None`` 表示未设字符域（沿用旧 99 缺省）。
+    有效 ``maximum`` = ``min(手写 max, capacity_maximum)``，所以手写上限永远
+    不会撑爆字符域。
+    """
+
+    minimum: float
+    maximum: float
+    value: float
+    notation: str
+    decimals: int
+    width: int
+    zeropad: bool
+    capacity_maximum: float | None
+
+
+def derived_spin_maximum(
+    width: int, decimals: int, minimum: float = 0.0
+) -> float | None:
+    """按字符域长度与小数位推导 spinbox 的容量上限。
+
+    ``width`` 是总显示字符数——小数点、小数位、负号都占宽度：
+
+    * 整数位 = ``width - decimals - 1``（小数位 > 0 时再扣 1 个小数点）
+    * 若 ``minimum < 0``，再扣 1 位给负号
+    * 上限 = ``10 ** 整数位 - 10 ** (-decimals)``
+
+    例如 ``width=7, decimals=1, min>=0`` → 整数 5 位 → ``99999.9``，显示
+    ``"99999.9"`` 正好 7 字符。``width <= 0`` 表示未启用字符域，返回
+    ``None``（此时沿用旧 99 缺省，存量页面零改动）。
+    """
+    if width <= 0:
+        return None
+    int_digits = width - decimals - (1 if decimals > 0 else 0)
+    if minimum < 0:
+        int_digits -= 1
+    int_digits = max(0, int_digits)
+    return 10.0 ** int_digits - 10.0 ** (-decimals)
+
+
+def derived_spin_minimum(width: int, decimals: int) -> float | None:
+    """按字符域长度与小数位推导 spinbox 的对称负下限。
+
+    与 :func:`derived_spin_maximum` 严格对称：``width=7, decimals=1`` →
+    上限 ``99999.9``、下限 ``-99999.9``。这样 validator 允许输入负数，是
+    「字符域联动负下限」的取值来源。``width <= 0`` → ``None``（未启用字符域，
+    存量 min 仍 0）。手写负 min 时另由 :func:`derived_spin_maximum` 按负号
+    占位收紧上限，避免显示串超出 width。
+    """
+    cap = derived_spin_maximum(width, decimals, 0.0)
+    return None if cap is None else -cap
+
+
+def widget_spin_format(text: str) -> SpinFormat:
+    """从 ``widgetText`` 解析 spinbox 数值格式（缺省与旧行为一致）。
+
+    设了 ``width`` 时有效上限由字符域容量推导并与手写 ``max`` 取较小者；
+    未设时 ``max`` 仍缺省 99，存量页面逐字不变。
+    """
+    cfg: dict[str, str] = {}
+    for line in str(text or "").splitlines():
+        if "=" not in line:
+            continue
+        key, raw = line.split("=", 1)
+        key = key.strip().lower()
+        if key not in ("min", "max", "value", *SPIN_FORMAT_KEYS):
+            continue
+        cfg[key] = raw.strip()
+
+    def _number(key: str, default: float) -> float:
+        try:
+            return float(cfg.get(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    # 只有「手写」的 min/max 才参与决策；缺省 0 / 99 不能把字符域容量压回去，
+    # 否则设了 width / decimals 后范围仍是 0..99，正是要修掉的旧行为。
+    explicit_max: float | None = None
+    if "max" in cfg:
+        try:
+            explicit_max = float(cfg["max"])
+        except (TypeError, ValueError):
+            pass
+    explicit_min: float | None = None
+    if "min" in cfg:
+        try:
+            explicit_min = float(cfg["min"])
+        except (TypeError, ValueError):
+            pass
+
+    notation = cfg.get("notation", SPIN_NOTATION_DECIMAL).lower()
+    if notation not in SPIN_NOTATION_KEYS:
+        notation = SPIN_NOTATION_DECIMAL
+
+    def _int(key: str, default: int, hi: int) -> int:
+        try:
+            n = int(float(cfg.get(key, default)))
+        except (TypeError, ValueError):
+            return default
+        return max(0, min(n, hi))
+
+    decimals = _int("decimals", 0, 6)
+    width = _int("width", 0, 40)
+    zeropad = cfg.get("zeropad", "0").strip().lower() in _SPIN_TRUE
+
+    # 字符域是硬容量：未手写 min/max 时上下限取推导值（对称）；手写时取
+    # 「手写值与容量边界」中较保守的一个。手写负 min 时上限按负号占位收紧，
+    # 避免显示串超出 width；未手写 min 时上下限对称，负数可正常输入。
+    floor = derived_spin_minimum(width, decimals)
+    if explicit_min is not None:
+        mn = explicit_min
+        capacity = derived_spin_maximum(width, decimals, mn)  # min<0 扣负号位
+        if capacity is not None:
+            mn = max(mn, -capacity)   # 手写下限不能低于容量可容纳的最小值
+    else:
+        mn = floor if floor is not None else 0.0
+        capacity = derived_spin_maximum(width, decimals, 0.0)  # 对称上限
+    if explicit_max is not None:
+        mx = min(explicit_max, capacity) if capacity is not None else explicit_max
+    else:
+        mx = capacity if capacity is not None else 99.0
+    if mn > mx:
+        mn, mx = mx, mn
+    value = max(mn, min(_number("value", mn), mx))
+    return SpinFormat(mn, mx, value, notation, decimals, width, zeropad,
+                      capacity)
+
+
+def format_spin_value(fmt: SpinFormat, value: float | None = None) -> str:
+    """按格式把一个数值渲染成显示串（唯一真值，设计态 / 运行态共用）。"""
+    v = fmt.value if value is None else float(value)
+    if fmt.notation == SPIN_NOTATION_SCIENTIFIC:
+        text = f"{v:.{fmt.decimals}e}"
+    else:
+        text = f"{v:.{fmt.decimals}f}"
+    if fmt.width > len(text):
+        fill = "0" if fmt.zeropad else " "
+        if text.startswith("-"):
+            # 负号必须留在最左：rjust 会把 "-5.0" 变成 "000-5.0"，回读时
+            # float() 直接抛错。改成对数字部分补位 → "-0005.0"。
+            text = "-" + text[1:].rjust(fmt.width - 1, fill)
+        else:
+            text = text.rjust(fmt.width, fill)
+    return text
+
+
+def set_spin_format(text: str, **changes) -> str:
+    """增量改写 ``widgetText`` 的 spin 格式键；缺省值删行（不补键）。
+
+    只动传入的键，其余行（含 min/max/value 与未知行）原样保留，顺序稳定；
+    属性能就地编辑某一项而不冲掉用户手填的其它行。
+    """
+    out: list[str] = []
+    for line in str(text or "").splitlines():
+        key = line.split("=", 1)[0].strip().lower() if "=" in line else None
+        if key in changes:
+            continue
+        out.append(line)
+    for key, value in changes.items():
+        normalized = str(value).strip().lower()
+        if normalized == SPIN_FORMAT_DEFAULTS.get(key):
+            continue   # 回到缺省 → 不写该键，存量不补
+        out.append(f"{key}={value}")
+    return "\n".join(out).strip()
+
+
 def widget_range_config(text: str) -> RangeConfig:
     """progressbar / slider：``widgetText`` 的 ``key=value`` 逐行解析。
 
@@ -199,7 +398,7 @@ def widget_display_text(variant: str, text: str) -> str:
     if variant == "combobox":
         return widget_options(text)[0]
     if variant == "spinbox":
-        return str(widget_spin_config(text)[2])
+        return format_spin_value(widget_spin_format(text))
     if variant in ("progressbar", "slider"):
         cfg = widget_range_config(text)
         if variant == "slider":
@@ -369,14 +568,21 @@ def widget_style_sheet(record: dict) -> str:
                       " border-width: 7px 5px 0 5px;"
                       f" border-color: {fg} transparent transparent transparent;"
                       " width: 0px; height: 0px;")
-        return (
-            f"QSpinBox {{ {base} {border} padding-left: 6px;"
-            " padding-right: 24px; }"
-            f"QSpinBox::up-button, QSpinBox::down-button {{ width: 22px;"
-            f" background: {bg}; border: none; border-left: 1px solid {light}; }}"
-            f"QSpinBox::up-arrow {{ {up_arrow} }}"
-            f"QSpinBox::down-arrow {{ {down_arrow} }}"
-        )
+        # QDoubleSpinBox 不是 QSpinBox 的子类，浮点格式化走它时也要一份样式。
+        # 两份选择器各自完整输出（不写成逗号并列）：
+        #  1) 既有门禁按精确子串 "QSpinBox {" / "QSpinBox::up-arrow" 断言；
+        #  2) 浮点 / 科学计数格式的真实控件不能掉色。
+        def _spin_css(sel: str) -> str:
+            return (
+                f"{sel} {{ {base} {border} padding-left: 6px;"
+                " padding-right: 24px; }"
+                f"{sel}::up-button, {sel}::down-button {{ width: 22px;"
+                f" background: {bg}; border: none; border-left: 1px solid {light}; }}"
+                f"{sel}::up-arrow {{ {up_arrow} }}"
+                f"{sel}::down-arrow {{ {down_arrow} }}"
+            )
+
+        return _spin_css("QSpinBox") + _spin_css("QDoubleSpinBox")
 
     if variant == "progressbar":
         # 设计态在填充段用底色写百分比、未填充段用前景色写；QSS 做不到分段
@@ -408,6 +614,43 @@ def widget_style_sheet(record: dict) -> str:
     )
 
 
+class _FormattedSpinBox(QDoubleSpinBox):
+    """按 ``SpinFormat`` 渲染的浮点微调框（仅小数 / 科学计数格式时使用）。
+
+    ``textFromValue`` 用 :func:`format_spin_value` 统一渲染——这就是设计态自绘
+    的同一份文本，两态像素级同源。 ``valueFromText`` 负责把用户键入的串读回
+    数值（补零 / 前导空格都能解析），去掉 ``QDoubleSpinBox`` 默认按 decimals
+    截断的副作用。整数格式（decimals=0 且十进制）不走这个类，仍用原生
+    ``QSpinBox``，保证存量行为零改动。
+    """
+
+    def __init__(self, fmt: SpinFormat, host: QWidget | None = None) -> None:
+        super().__init__(host)
+        self._fmt = fmt
+        self.setDecimals(fmt.decimals)
+        self.setRange(fmt.minimum, fmt.maximum)
+        # QDoubleSpinBox 在 Qt C++ / PySide6 没有 setNotation（那是 Designer 的
+        # 属性，非运行 API）；科学计数由 format_spin_value 的 e 格式统一渲染，
+        # 这里只负责数值范围与精度，显示串全部交给 textFromValue。
+        self.setValue(fmt.value)
+
+    def textFromValue(self, value: float) -> str:  # noqa: N802 - Qt 虚函数
+        return format_spin_value(self._fmt, value)
+
+    def valueFromText(self, text: str) -> float:  # noqa: N802 - Qt 虚函数
+        raw = str(text).strip()
+        # 兼容存量页面里负号被挤到中间的旧串（如 "000-5.0"）：
+        # 把负号移到最左再解析，避免回读失败被当作输入无效。
+        if "-" in raw[1:]:
+            i = raw.index("-", 1)
+            raw = "-" + raw[:i] + raw[i + 1:]
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return self.value()
+        return max(self.minimum(), min(value, self.maximum()))
+
+
 def create_control(record: dict, host: QWidget | None = None) -> QWidget:
     """按变体创建真实 Qt 控件并灌入 ``widgetText`` / 样式。
 
@@ -436,10 +679,20 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
         w = QLabel(host) if host is not None else QLabel()
         w.setText(text or DEFAULT_TITLES["label"])
     elif variant == "spinbox":
-        w = QSpinBox(host) if host is not None else QSpinBox()
-        mn, mx, value = widget_spin_config(text)
-        w.setRange(mn, mx)
-        w.setValue(value)
+        fmt = widget_spin_format(text)
+        needs_float = (fmt.decimals > 0
+                       or fmt.notation == SPIN_NOTATION_SCIENTIFIC
+                       or fmt.width > 0 or fmt.zeropad)
+        if needs_float:
+            # 小数 / 科学计数 / 补宽 / 补零 → 浮点微调框 + 统一格式化文本
+            w = (_FormattedSpinBox(fmt, host) if host is not None
+                 else _FormattedSpinBox(fmt))
+        else:
+            # 整数常规路径：完全沿用旧 QSpinBox，存量行为零改动
+            w = QSpinBox(host) if host is not None else QSpinBox()
+            mn, mx, value = widget_spin_config(text)
+            w.setRange(mn, mx)
+            w.setValue(value)
     elif variant == "progressbar":
         w = QProgressBar(host) if host is not None else QProgressBar()
         cfg = widget_range_config(text)

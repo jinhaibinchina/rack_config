@@ -90,10 +90,13 @@ class DemoWindow(QMainWindow):
         self.setWindowTitle("App_Demo2 — OPC UA 场景运行态")
         self.resize(1500, 860)
         self._build_ui()
+        # fit_mode='none' 下不会随 resize 反复取景；布局跑完后再铺一次，
+        # 之后滚轮缩放的结果就不会被窗口尺寸变化冲掉。
+        QTimer.singleShot(0, self._initial_fit)
 
         bridge.valueChanged.connect(self._on_value_changed)
         bridge.connectionChanged.connect(self._on_connection)
-        bridge.logMessage.connect(self.log)
+        # bridge.logMessage.connect(self.log)
         self.log(f"场景：{Path(variables.page_path).name}，变量 {len(variables.specs)} 个，"
                  f"绑定 {len(variables.bound_tags)} 个（数组元素 "
                  f"{len(variables.array_refs)} 个）", "ok")
@@ -126,7 +129,7 @@ class DemoWindow(QMainWindow):
 
         left = QWidget(splitter)
         left_layout = QVBoxLayout(left)
-        caption = QLabel("运行态画面（demo_test.json）")
+        caption = QLabel("运行态画面（demo_test.json）· 滚轮缩放 / 中键或空格拖动平移")
         caption.setFont(QFont("", 11, QFont.Bold))
         left_layout.addWidget(caption)
         self.stage.attach(left_layout)
@@ -150,8 +153,13 @@ class DemoWindow(QMainWindow):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        # 值列高频刷新（真实设备订阅 ~100Hz）。ResizeToContents 会在每次
+        # setText 时重算整列宽度，367 行 × 高频推送足以拖垮 GUI 线程；
+        # 固定宽度 + 省略号，把每次刷新压回 O(1)。
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(2, 150)
+        self.table.setWordWrap(False)
         for row, spec in enumerate(self.variables.display_specs):
             self._rows[spec.tag] = row
             tag_item = QTableWidgetItem(spec.tag)
@@ -193,24 +201,32 @@ class DemoWindow(QMainWindow):
         self.log_view.document().setMaximumBlockCount(600)
         right_layout.addWidget(QLabel("通信日志"))
         right_layout.addWidget(self.log_view, 2)
-        splitter.setSizes([720, 780])
+        splitter.setSizes([720, 0])
 
     # ------------------------------------------------------------------
     # 槽
     # ------------------------------------------------------------------
+    def _initial_fit(self) -> None:
+        if not self._released:
+            self.stage.view.fit_scene()
+
     def _on_connection(self, connected: bool, endpoint: str) -> None:
         self.status_label.setText(
             f"{'● 已连接' if connected else '○ 未连接'}  {endpoint}")
 
     def _on_value_changed(self, tag: str, value) -> None:
-        row = self._rows.get(tag)
-        if row is None:
-            return
-        item = self.table.item(row, 2)
-        if item is not None:
-            item.setText(_fmt(value))
-        if tag == self._selected_tag and not self.value_edit.hasFocus():
-            self.value_edit.setText(_fmt(value))
+        # return
+        try:
+            row = self._rows.get(tag)
+            if row is None:
+                return
+            item = self.table.item(row, 2)
+            if item is not None:
+                item.setText(_fmt(value))
+            if tag == self._selected_tag and not self.value_edit.hasFocus():
+                self.value_edit.setText(_fmt(value))
+        except Exception as ex:
+            self.log(f"更新表格值失败：{ex}", "error")
 
     def _on_select(self) -> None:
         items = self.table.selectedItems()
@@ -295,7 +311,10 @@ def build(mode: str = "sim", endpoint: str | None = None,
     ep = endpoint or (DEFAULT_SIM_ENDPOINT if mode == "sim" else variables.endpoint)
     variables.endpoint = ep
 
-    stage = RuntimeStage(page_path=variables.page_path, widget_mode="host")
+    # navigation=True 打开滚轮缩放 + 中键/空格平移；fit_mode='none' 避免
+    # resize 时自动 fit 冲掉用户缩放，启动时由 DemoWindow 铺一次画布。
+    stage = RuntimeStage(page_path=variables.page_path, widget_mode="host",
+                         fit_mode="none", navigation=True)
     count = stage.load()
     if not count:
         raise RuntimeError(f"场景装载失败：{stage.load_error}")
@@ -303,8 +322,9 @@ def build(mode: str = "sim", endpoint: str | None = None,
     early_logs: list[tuple[str, str]] = []
     server = None
     if mode == "sim":
-        server = DemoOpcUaServer(ep, variables.specs,
-                                 message=lambda text: early_logs.append((text, "ok")))
+        server = DemoOpcUaServer(
+            ep, [*variables.specs, *variables.member_specs],
+            message=lambda text: early_logs.append((text, "ok")))
         server.start()
 
     bridge = OpcUaTagBridge(stage, variables, publish_ms=publish_ms)

@@ -76,7 +76,8 @@ DEFAULT_STYLE = {
     "font_size": 10,
 }
 DEFAULT_SIZES: dict[str, tuple[float, float]] = {
-    "rect": (400.0, 240.0), "circle": (240.0, 240.0),
+    "rect": (400.0, 240.0), "table": (480.0, 360.0),
+    "circle": (240.0, 240.0),
     "text": (400.0, 120.0), "image": (320.0, 320.0),
     "checkbox": (120.0, 120.0), "widget": (360.0, 100.0),
     "group": (600.0, 600.0), "line": (240.0, 400.0),
@@ -85,7 +86,7 @@ DEFAULT_SIZES: dict[str, tuple[float, float]] = {
     "path": (320.0, 260.0), "bezier": (320.0, 260.0),
 }
 TYPE_LABELS: dict[str, str] = {
-    "rect": "矩形", "circle": "圆", "text": "文本", "image": "图片",
+    "rect": "矩形", "table": "表格", "circle": "圆", "text": "文本", "image": "图片",
     "widget": "控件", "group": "组", "line": "直线",
     "triangle": "三角形", "polygon": "多边形", "polyline": "折线",
     "path": "路径", "bezier": "贝塞尔曲线",
@@ -816,6 +817,12 @@ class GraphicsScene(QGraphicsScene):
         if type_key == "circle":
             record.pop("width"), record.pop("height")
             record["radius_w"], record["radius_h"] = w / 2.0, h / 2.0
+        elif type_key == "table":
+            # 静态网格：行列数与间距模式写进 page 顶层；权重字段只在
+            # 自定义间距且用户真的编辑过时才写，保持缺省记录精简。
+            record["table_rows"] = int(fields.pop("table_rows", 6))
+            record["table_cols"] = int(fields.pop("table_cols", 8))
+            record["table_spacing"] = str(fields.pop("table_spacing", "equal"))
         elif type_key == "line":
             record.pop("center_pos"), record.pop("width"), record.pop("height")
             record["head_pos"] = {"x": cx - w / 2, "y": cy - h / 2}
@@ -924,6 +931,32 @@ class GraphicsScene(QGraphicsScene):
     def can_close_outline(self) -> bool:
         """所选线条是否真能围成闭合图形（供右键菜单与菜单项显隐）。"""
         return can_form_closed_path(self.outline_items())
+
+    def can_boolean_selection(self) -> bool:
+        """选区里可布尔的顶层图元是否 >= 2（仅用于菜单 / 工具 enable）。
+
+        与 :meth:`boolean_items` 共用「顶层 + supports_boolean」筛选口径，
+        但**不按 ``index.order`` 排序**：enable 判定只看数量，差集首图元的
+        顺序仍由实际执行时的 ``boolean_items()`` 决定。选中数 < 2 直接短路。
+        """
+        sel = self.selected_items()
+        if len(sel) < 2:
+            return False
+        return sum(1 for it in self.top_level_items(sel)
+                   if supports_boolean(it)) >= 2
+
+    def can_close_outline_selection(self) -> bool:
+        """选区线条能否围出闭合面域（仅用于菜单 / 工具 enable）。
+
+        ``can_form_closed_path`` 是几何拓扑算法（DCEL 面提取，节点出射半边
+        按角度排序），与 items 输入顺序无关；直接用选中集，不必走
+        :meth:`outline_items` 的 ``index.order`` 全表排序。选中数 < 2 短路。
+        """
+        sel = self.selected_items()
+        if len(sel) < 2:
+            return False
+        lines = [it for it in self.top_level_items(sel) if supports_outline(it)]
+        return len(lines) >= 2 and can_form_closed_path(lines)
 
     def apply_closed_path(self) -> BaseItem | None:
         """提取直线 / 贝塞尔 / 折线围出的封闭区域，合成一个 path 面域图元。

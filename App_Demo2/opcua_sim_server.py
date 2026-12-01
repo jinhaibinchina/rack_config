@@ -139,15 +139,21 @@ class DemoOpcUaServer:
         folder = await root.add_folder(
             ua.NodeId("App_Demo2.Variables", 2), "App_Demo2 变量")
 
+        created: dict[Any, Any] = {}
         for spec in self.specs:
-            count = max(1, int(spec.array_count))
-            value = initial_value(spec.type_name)
-            # 数组变量在 OPC UA 上只有一个节点；绑定里的 base[i,j] 是派生 tag。
-            initial = [value] * count if count > 1 else value
-            node = await folder.add_variable(
-                node_id_of(spec.node_id), spec.name or spec.tag,
-                initial, varianttype=variant_type(spec.type_name))
-            await node.set_writable()
+            nid = node_id_of(spec.node_id)
+            node = created.get(nid)
+            if node is None:
+                count = max(1, int(spec.array_count))
+                value = initial_value(spec.type_name)
+                # 数组变量在 OPC UA 上只有一个节点；绑定里的 base[i,j] 是派生 tag。
+                initial = [value] * count if count > 1 else value
+                node = await folder.add_variable(
+                    nid, spec.name or spec.tag, initial,
+                    varianttype=variant_type(spec.type_name))
+                await node.set_writable()
+                created[nid] = node
+            # 结构体成员的普通 tag 与 base[i].member 可能指向同一个节点。
             self._nodes[spec.tag] = node
         await server.start()
         self._server = server

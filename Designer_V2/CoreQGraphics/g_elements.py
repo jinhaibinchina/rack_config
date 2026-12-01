@@ -18,7 +18,8 @@ import os
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import QPointF, QRectF, Qt,QSize
 from PySide6.QtGui import (
-    QBrush, QColor, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
+    QBrush, QColor, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker,
+    QPen, QPixmap,
 )
 
 from .g_element import (
@@ -114,6 +115,83 @@ class RectItem(BaseItem):
         self.set_page_center(cx, cy)
         self.set_page_size(w, h)
         return len(points) >= 2
+
+
+class TableItem(RectItem):
+    """静态网格图元：在矩形里按行/列画格子线，可整体缩放 / 旋转 / 移动。
+
+    页面字段（可选，缺省值在读取侧兜底，不回写，保持 round-trip 零改动）：
+
+    * ``table_rows`` / ``table_cols``：行 / 列数，缺省 6 / 8；
+    * ``table_spacing``：``"equal"``（均等，缺省）/ ``"custom"``（自定义）；
+    * ``table_col_weights`` / ``table_row_weights``：自定义时每列 / 每行的
+      权重（正数，绘制时归一化成比例）；长度不符或非法时退回等分。
+
+    几何仍走 RectItem 的 ``center_pos/size/rotate``，网格线只画在局部矩形内，
+    不参与命中 / 布尔 / 顶点编辑——它就是一张带格子的底图。
+    """
+
+    TYPE = "table"
+    DRAW_KIND = "box"
+
+    @staticmethod
+    def _norm_weights(raw, count: int) -> list[float]:
+        """把权重列表归一化成长度 count 的比例；非法/长度不符退回等分。"""
+        try:
+            vals = [float(x) for x in (raw or [])]
+        except (TypeError, ValueError):
+            vals = []
+        if len(vals) != count:
+            return [1.0 / count] * count
+        vals = [v if v > 0 else 1.0 for v in vals]
+        total = sum(vals)
+        if total <= 0:
+            return [1.0 / count] * count
+        return [v / total for v in vals]
+
+    def grid_layout(self) -> tuple[list[float], list[float]]:
+        """当前网格线的场景（局部）坐标 ``(xs, ys)``，含两端外框。"""
+        rec = self._page
+        try:
+            rows = max(1, int(rec.get("table_rows", 6) or 6))
+        except (TypeError, ValueError):
+            rows = 6
+        try:
+            cols = max(1, int(rec.get("table_cols", 8) or 8))
+        except (TypeError, ValueError):
+            cols = 8
+        custom = str(rec.get("table_spacing", "equal")) == "custom"
+        r = self._local_rect
+        cw = (self._norm_weights(rec.get("table_col_weights"), cols)
+              if custom else [1.0 / cols] * cols)
+        rh = (self._norm_weights(rec.get("table_row_weights"), rows)
+              if custom else [1.0 / rows] * rows)
+        xs = [r.left()]
+        acc = r.left()
+        for w in cw:
+            acc += w * r.width()
+            xs.append(acc)
+        ys = [r.top()]
+        acc = r.top()
+        for h in rh:
+            acc += h * r.height()
+            ys.append(acc)
+        return xs, ys
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        super().paint(painter, option, widget)   # 外框 + 填充 + 选中框
+        xs, ys = self.grid_layout()
+        s = self._style
+        painter.save()
+        self.apply_paint_flip(painter)
+        pen = QPen(s.pen(self.stroke_color()))
+        painter.setPen(pen)
+        # 只画内部格线；两端 0/-1 是外框，RectItem.paint 已经画过
+        for x in xs[1:-1]:
+            painter.drawLine(QPointF(x, ys[0]), QPointF(x, ys[-1]))
+        for y in ys[1:-1]:
+            painter.drawLine(QPointF(xs[0], y), QPointF(xs[-1], y))
+        painter.restore()
 
 
 class CircleItem(RectItem):
@@ -260,6 +338,36 @@ class TextItem(BaseItem):
         self._local_rect = QRectF(-new_w / 2, -new_h / 2, new_w, new_h)
         self.update()
 
+    def fit_text_in_box(self) -> None:
+        """运行态文本自适应：**固定设计框**，只缩字号，必要时末尾省略号。
+
+        与 :meth:`_ensure_text_fits` 相反：日志 / 状态栏这类按行排好的画面
+        不能让某一条文本变长就把框往左右撑开（会以中心为锚点盖住相邻
+        图元）。这里保持 ``_w_scene`` / ``_h_scene`` / ``_local_rect`` 不动，
+        用与 ``_on_size_changed`` 同一份 ``_fit_font_size`` 二分找能装进原框
+        的最大字号，且只缩不增；字号降到下限仍装不下时，用 ``QFontMetricsF``
+        生成省略号文本放到 ``_runtime_text``（只存在内存，不写 ``_page``）。
+
+        ``paint`` 优先取 ``_runtime_text``，没有这个属性时完全走原逻辑，
+        因此设计态加载 / 逐字段 round-trip 不受影响。
+        """
+        self._runtime_text = None
+        text = self.context or ""
+        w_view, h_view = float(self._w_scene), float(self._h_scene)
+        target_w = max(w_view - 2.0 * TEXT_PAD_X, 1.0)
+        target_h = max(h_view - 2.0 * TEXT_PAD_Y, 1.0)
+        size = min(int(round(self._style.font_size)),
+                   self._fit_font_size(w_view, h_view))
+        if size != self._style.font_size:
+            self._style.font_size = float(size)
+        wpx, hpx = text_metrics(text, size, self._style.font_family)
+        if wpx <= target_w + 1e-6 and hpx <= target_h + 1e-6:
+            return
+        fm = QFontMetricsF(font_for(self._style.font_family, size, True))
+        self._runtime_text = fm.elidedText(
+            text, Qt.ElideRight, int(target_w))
+        self.update()
+
     def _on_size_changed(self, w: float, h: float) -> None:
         """手动改边框 / 拖角 / 组缩放时**反算字号**，让文字始终装得进边框。
 
@@ -361,8 +469,13 @@ class TextItem(BaseItem):
         # 「文字超出边框也不裁」的旧观感。水平对齐走 style.text_align：存量缺
         # 字段兜底 center（与旧 AlignCenter 逐像素一致），新建文本默认 left；
         # 垂直方向恒居中，所以切对齐只动水平位置，不改变文字的上下位置。
+        # 运行态自适应文本可能带省略号；设计态没有 _runtime_text 属性，
+        # 仍按原 context 画，逐像素口径不变。
+        text = getattr(self, "_runtime_text", None)
+        if text is None:
+            text = self.context or ""
         painter.drawText(r, text_align_flags(s.text_align) | Qt.TextDontClip,
-                         self.context or "")
+                         text)
         painter.restore()
         _selection_overlay(painter, self)
 
@@ -1602,7 +1715,7 @@ class BezierItem(PathItem):
 ITEM_TYPES: dict[str, type[BaseItem]] = {
     cls.TYPE: cls
     for cls in (
-        LineItem, RectItem, CheckboxItem, WidgetItem, GroupItem,
+        LineItem, RectItem, TableItem, CheckboxItem, WidgetItem, GroupItem,
         CircleItem, TextItem, ImageItem, TriangleItem, PolygonItem,
         PolylineItem, PathItem, BezierItem,
     )

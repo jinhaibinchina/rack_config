@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -65,6 +67,30 @@ def _dims_of(var: dict) -> list:
         return dims
     legacy = max(1, int(var.get("array_count") or 1))
     return [[0, legacy - 1]] if legacy > 1 else []
+
+
+_MEMBER_ADDRESS_INDEX = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+
+
+def _member_path(var_path: str, member: dict, *, indexed: bool) -> str:
+    """拼成员 tag；数组结构体的成员要带地址里的下标（如 ``[1]``）。
+
+    CODESYS 浏览结果里结构体数组的成员节点地址是
+    ``...asManualServo[1].acknowErr``；父节点本身是 Object，没有独立元素节点。
+    只拼 ``base.member`` 会漏掉下标，写 / 订阅都落不到真实节点。
+    嵌套成员沿用父路径已有的下标，不再重复追加。
+    """
+    name = str(member.get("name") or "")
+    if not indexed:
+        return f"{var_path}.{name}" if var_path else name
+    # tree_snapshot 的成员字典不带 address（只留 name/type/array_* /note），
+    # 老导出的 note 是 CODESYS 浏览路径，里面就有 ``asManualServo[1]``。
+    source = f"{member.get('address') or ''}\n{member.get('note') or ''}"
+    match = _MEMBER_ADDRESS_INDEX.search(source)
+    if not match:
+        return f"{var_path}.{name}" if var_path else name
+    indices = ",".join(part.strip() for part in match.group(1).split(","))
+    return f"{var_path}[{indices}].{name}"
 
 
 class VariablePickerDialog(QDialog):
@@ -153,6 +179,28 @@ class VariablePickerDialog(QDialog):
     def _type_ok(self, type_name: str) -> bool:
         return self._allowed is None or str(type_name or "") in self._allowed
 
+    def _has_compatible_member(self, members, prefix: str,
+                               keyword: str, ancestor_hit: bool,
+                               *, indexed: bool = False) -> bool:
+        """后代里是否存在类型兼容（且命中搜索）的成员。
+
+        父变量类型不兼容时不能直接丢掉整棵子树：结构体变量的成员往往才是
+        目标类型（如 asManualServo 是 Int16 数组，enable/jogPositive 是 Bool）。
+        """
+        for member in members or ():
+            if not isinstance(member, dict):
+                continue
+            name = str(member.get("name") or "")
+            path = _member_path(prefix, member, indexed=indexed)
+            hit = (ancestor_hit or not keyword
+                   or keyword in name.casefold() or keyword in path.casefold())
+            if hit and self._type_ok(member.get("type")):
+                return True
+            if self._has_compatible_member(
+                    member.get("members") or [], path, keyword, hit):
+                return True
+        return False
+
     def _group_node(self, group: dict, prefix: str,
                     keyword: str) -> QTreeWidgetItem | None:
         """递归建组节点；关键字过滤后无变量且无子组的组直接消失。"""
@@ -162,24 +210,35 @@ class VariablePickerDialog(QDialog):
         node.setToolTip(0, f"变量组路径：{path_prefix}")
         kept_any = False
         for var in group.get("variables") or []:
-            if not self._type_ok(var.get("type")):
-                continue
+            var_name = str(var.get("name") or "")
             var_path = f"{path_prefix}.{var['name']}"
-            if keyword and keyword not in str(var.get("name") or "").casefold() \
-                    and keyword not in var_path.casefold():
+            ancestor_hit = (not keyword or keyword in var_name.casefold()
+                            or keyword in var_path.casefold())
+            parent_ok = self._type_ok(var.get("type"))
+            members_ok = self._has_compatible_member(
+                var.get("members") or [], var_path, keyword, ancestor_hit,
+                indexed=True)
+            if not parent_ok and not members_ok:
+                continue
+            if keyword and not ancestor_hit and not members_ok:
                 continue
             kept_any = True
             dims = _dims_of(var)
             count = dims_count(dims)
-            text = var["name"]
+            text = var_name
             if count > 1:
                 # [0..19,0..9] 这种写法与表格「数组计数」同口径
                 text = f"{text}[{','.join(f'{lo}..{hi}' for lo, hi in dims)}]"
             item = QTreeWidgetItem([text])
-            item.setData(0, VAR_ROLE, {"var": var, "path": var_path})
-            item.setToolTip(0, f"{var_path} : {var.get('type') or ''}")
+            if parent_ok:
+                # 父类型不兼容时只当展开节点，不能返回父 tag（如 Int16 数组）。
+                item.setData(0, VAR_ROLE, {"var": var, "path": var_path})
+                item.setToolTip(0, f"{var_path} : {var.get('type') or ''}")
+            else:
+                item.setToolTip(0, f"{var_path}：类型不兼容，请选择下方兼容成员")
             node.addChild(item)
-            self._add_member_nodes(item, var, var_path)
+            self._add_member_nodes(item, var, var_path, keyword, ancestor_hit,
+                                   indexed=True)
         for sub in group.get("groups") or []:
             sub_node = self._group_node(sub, f"{path_prefix}.", keyword)
             if sub_node is not None:
@@ -191,17 +250,37 @@ class VariablePickerDialog(QDialog):
         return node
 
     def _add_member_nodes(self, parent_item: QTreeWidgetItem, var: dict,
-                          var_path: str) -> None:
-        """结构体成员挂成树子节点（递归），选中返回 path.member tag。"""
+                          var_path: str, keyword: str = "",
+                          ancestor_hit: bool = True,
+                          *, indexed: bool = False) -> None:
+        """结构体成员挂成树子节点（递归），选中返回 path.member tag。
+
+        父变量类型不兼容时也保留这里：只挑类型兼容的后代成员，搜索关键字
+        命中父节点时其兼容成员全部显示。
+        """
         for member in var.get("members") or []:
-            if not self._type_ok(member.get("type")):
+            if not isinstance(member, dict):
                 continue
-            member_path = f"{var_path}.{member['name']}"
-            item = QTreeWidgetItem([member["name"]])
-            item.setData(0, VAR_ROLE, {"var": member, "path": member_path})
-            item.setToolTip(0, f"结构体成员：{member_path}")
+            name = str(member.get("name") or "")
+            member_path = _member_path(var_path, member, indexed=indexed)
+            hit = (ancestor_hit or not keyword
+                   or keyword in name.casefold()
+                   or keyword in member_path.casefold())
+            member_ok = self._type_ok(member.get("type"))
+            nested_ok = self._has_compatible_member(
+                member.get("members") or [], member_path, keyword, hit)
+            if not member_ok and not nested_ok:
+                continue
+            if keyword and not hit and not nested_ok:
+                continue
+            item = QTreeWidgetItem([name])
+            if member_ok:
+                item.setData(0, VAR_ROLE, {"var": member, "path": member_path})
+                item.setToolTip(0, f"结构体成员：{member_path}")
+            else:
+                item.setToolTip(0, f"{member_path}：请选择下方兼容成员")
             parent_item.addChild(item)
-            self._add_member_nodes(item, member, member_path)
+            self._add_member_nodes(item, member, member_path, keyword, hit)
 
     def _rebuild_tree(self) -> None:
         keyword = self.search.text().strip().casefold()

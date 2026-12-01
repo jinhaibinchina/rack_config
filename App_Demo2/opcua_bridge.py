@@ -11,9 +11,10 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 
 from common.com.opcua import OpcConfig, OpcUaManager
 from Designer_V2.CoreQGraphics.runtime import RuntimeStage
@@ -47,6 +48,7 @@ class OpcUaTagBridge(QObject):
     valueChanged = Signal(str, object)       # (tag, value)
     connectionChanged = Signal(bool, str)    # (connected, endpoint)
     logMessage = Signal(str, str)            # (text, level)
+    _snapshotValue = Signal(str, object)     # 连接首帧读回的值，投递回 GUI 线程
 
     def __init__(self, stage: RuntimeStage, variables: SceneVariables,
                  *, publish_ms: int = 200, parent: QObject | None = None) -> None:
@@ -59,6 +61,10 @@ class OpcUaTagBridge(QObject):
         self._values: dict[str, Any] = {}
         self._connected = False
         self._stopped = False
+        self._snapshot_busy = False
+        # 快照线程只负责读，值统一走订阅那条出口，数组元素派生 tag 才也会展开。
+        self._snapshotValue.connect(
+            self._on_node_changed, Qt.ConnectionType.QueuedConnection)
 
     def start(self) -> None:
         if self._stopped or self._client is not None:
@@ -110,7 +116,12 @@ class OpcUaTagBridge(QObject):
         else:
             spec = self.variables.by_tag(tag)
             converted = coerce_for_type(value, spec)
-            ok = bool(self._client.write(tag, converted))
+            if self.variables.is_member_tag(tag) and spec is not None:
+                # asManualServo[1].stop 这类成员派生 tag 不是订阅 key，
+                # 必须按 NodeId 直接写，否则 asyncua 会把 tag 当 NodeId 解析。
+                ok = bool(self._client.write_node(spec.node_id, converted))
+            else:
+                ok = bool(self._client.write(tag, converted))
         if ok:
             self.logMessage.emit(f"写入 {tag} = {value!r}", "write")
         else:
@@ -141,6 +152,48 @@ class OpcUaTagBridge(QObject):
         self.logMessage.emit(
             "OPC UA 连接已建立" if connected else "OPC UA 连接断开，等待重连",
             "ok" if connected else "warn")
+        if connected:
+            self._start_snapshot()
+
+    # ------------------------------------------------------------------
+    # 连接首帧：把订阅点当前值主动推一遍
+    # ------------------------------------------------------------------
+    def _start_snapshot(self) -> None:
+        """连上后读一次全部订阅点，让静止的点位也有首帧。
+
+        OPC UA 订阅默认只在值变化时通知；设备上电后一直没动的点位可能始终
+        收不到推送，画面就停在 “—”。这里按 ``subscribe()`` 时那份清单读一遍
+        当前值，结果仍走 :meth:`_on_node_changed`，与正常订阅共用同一出口。
+        """
+        client = self._client
+        if client is None or self._stopped or not client.is_connected() \
+                or self._snapshot_busy:
+            return
+        keys = list(self.variables.node_map)
+        if not keys:
+            return
+        self._snapshot_busy = True
+        threading.Thread(
+            target=self._snapshot_worker, args=(client, keys),
+            name="OpcUaSnapshot", daemon=True).start()
+
+    def _snapshot_worker(self, client: OpcUaManager, keys: list[str]) -> None:
+        """后台读，避免上百个点位的同步读卡住 GUI 线程。"""
+        pushed = 0
+        try:
+            for key in keys:
+                if self._stopped or not client.is_connected():
+                    break
+                value = client.read(key, timeout=1.0)
+                if value is None:
+                    continue
+                self._snapshotValue.emit(key, value)
+                pushed += 1
+        finally:
+            self._snapshot_busy = False
+            self.logMessage.emit(
+                f"连接首帧：已推送 {pushed}/{len(keys)} 个订阅点",
+                "read" if pushed == len(keys) else "warn")
 
     def _on_state(self, text: str) -> None:
         self.logMessage.emit(str(text), "info")

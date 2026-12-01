@@ -35,6 +35,8 @@ class VariableSpec:
     #: 数组闭区间对，如 ((0, 19), (0, 9))；标量为空。
     dims: tuple[tuple[int, int], ...] = ()
     array_count: int = 1
+    #: 结构体成员派生点位的基础变量 tag（普通变量为空）。
+    member_of: str = ""
 
     @property
     def writable(self) -> bool:
@@ -138,12 +140,17 @@ class SceneVariables:
     specs: list[VariableSpec]
     bound_tags: frozenset[str]
     array_refs: tuple[ArrayRef, ...] = ()
+    #: 结构体成员（含 ``base[i].member`` 下标形态）的独立 OPC UA 点位。
+    member_specs: tuple[VariableSpec, ...] = ()
 
     def by_tag(self, tag: str) -> VariableSpec | None:
-        for spec in self.specs:
+        for spec in (*self.specs, *self.member_specs):
             if spec.tag == tag:
                 return spec
         return None
+
+    def is_member_tag(self, tag: str) -> bool:
+        return any(spec.tag == tag for spec in self.member_specs)
 
     def array_ref_of(self, tag: str) -> ArrayRef | None:
         for ref in self.array_refs:
@@ -159,15 +166,29 @@ class SceneVariables:
         ref = self.array_ref_of(tag)
         return self.by_tag(ref.base_tag) if ref else None
 
+    def _real_specs(self) -> list[VariableSpec]:
+        """真实节点清单；同一 NodeId 只保留一个 key，优先场景里已绑定的 tag。"""
+        ordered = sorted(
+            (*self.specs, *self.member_specs),
+            key=lambda spec: (spec.tag not in self.bound_tags, spec.tag))
+        seen: set[str] = set()
+        out: list[VariableSpec] = []
+        for spec in ordered:
+            if not spec.node_id or spec.node_id in seen:
+                continue
+            seen.add(spec.node_id)
+            out.append(spec)
+        return out
+
     @property
     def node_map(self) -> dict[str, str]:
-        """只订阅真实节点：派生 tag 不是独立 OPC UA 节点，不能混进来。"""
-        return {spec.tag: spec.node_id for spec in self.specs}
+        """只订阅真实节点：派生数组元素不是独立 OPC UA 节点。"""
+        return {spec.tag: spec.node_id for spec in self._real_specs()}
 
     @property
     def display_specs(self) -> list[VariableSpec]:
-        """监视表展示用：真实点位 + 派生数组元素行（NodeId 带下标后缀）。"""
-        out = list(self.specs)
+        """监视表展示用：真实点位 + 结构体成员 + 派生数组元素行。"""
+        out = self._real_specs()
         for ref in self.array_refs:
             base = self.by_tag(ref.base_tag)
             if base is None:
@@ -214,6 +235,93 @@ def _bound_tags(page: dict) -> frozenset[str]:
 
 
 _ARRAY_TAG = re.compile(r"^(.+)\[(\d+(?:\s*,\s*\d+)*)\]$")
+_MEMBER_INDEX = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
+
+
+def _indexed_node_id(node_id: str, indices: tuple[int, ...]) -> str:
+    """把成员节点地址里的样例下标换成绑定指定的下标。
+
+    CODESYS 导出的结构体成员地址固定带一个 ``[1]``（如
+    ``...asManualServo[1].stop``），绑定 ``[2].stop`` 时要换掉它。
+    """
+    match = _MEMBER_INDEX.search(node_id)
+    suffix = ",".join(str(i) for i in indices)
+    if not match:
+        return node_id
+    return f"{node_id[:match.start()]}[{suffix}]{node_id[match.end():]}"
+
+
+def _member_defs(var: dict, prefix: str = "") -> list[tuple[str, str, str, str]]:
+    """递归收集结构体成员：``(成员路径, NodeId, 类型, 读写权限)``。"""
+    out: list[tuple[str, str, str, str]] = []
+    for member in var.get("members") or ():
+        if not isinstance(member, dict):
+            continue
+        name = str(member.get("name") or "").strip()
+        if not name:
+            continue
+        path = f"{prefix}.{name}" if prefix else name
+        address = str(member.get("address") or "").strip()
+        if address:
+            out.append((path, address, str(member.get("type") or "String"),
+                        str(member.get("access") or "r")))
+        out.extend(_member_defs(member, path))
+    return out
+
+
+def _member_specs(tags: frozenset[str],
+                  specs: list[VariableSpec], page: dict) -> tuple[VariableSpec, ...]:
+    """把场景里的结构体成员变成可直接读写的 OPC UA 点位。
+
+    * ``base.member`` — 变量选择器生成的普通成员 tag，直接用导出地址；
+    * ``base[i].member`` — 属性面板手填的下标形态，按索引换掉地址里的样例下标。
+    """
+    by_base: dict[str, list[tuple[str, str, str, str]]] = {}
+    defs_by_address: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for group_path, var in _walk_groups((page.get("variables") or {}).get("groups")):
+        tag = f"{group_path}.{var.get('name', '')}" if group_path else str(var.get("name", ""))
+        members = _member_defs(var)
+        if members:
+            by_base[tag] = members
+        for path, address, type_name, access in members:
+            defs_by_address[(tag, path)] = (address, type_name, access)
+
+    out: dict[str, VariableSpec] = {}
+    for base_tag, members in by_base.items():
+        base_spec = next((spec for spec in specs if spec.tag == base_tag), None)
+        for path, address, type_name, access in members:
+            out[f"{base_tag}.{path}"] = VariableSpec(
+                tag=f"{base_tag}.{path}", node_id=address, type_name=type_name,
+                access=access, name=path, group=base_spec.group if base_spec else "",
+                poll_ms=base_spec.poll_ms if base_spec else 1000, member_of=base_tag)
+
+    # 绑定里显式的下标形态（用户手填 / 老场景）单独建规格，节点按索引派生。
+    for tag in sorted(tags):
+        for base_tag, members in by_base.items():
+            head = f"{base_tag}["
+            if not tag.startswith(head) or "]." not in tag:
+                continue
+            close = tag.find("].", len(head))
+            if close < 0:
+                continue
+            try:
+                indices = tuple(int(part.strip())
+                                for part in tag[len(head):close].split(","))
+            except ValueError:
+                continue
+            path = tag[close + 2:].strip()
+            definition = defs_by_address.get((base_tag, path))
+            if definition is None:
+                continue
+            address, type_name, access = definition
+            base_spec = next((spec for spec in specs if spec.tag == base_tag), None)
+            out[tag] = VariableSpec(
+                tag=tag, node_id=_indexed_node_id(address, indices),
+                type_name=type_name, access=access, name=path,
+                group=base_spec.group if base_spec else "",
+                poll_ms=base_spec.poll_ms if base_spec else 1000,
+                member_of=base_tag)
+    return tuple(out.values())
 
 
 def _array_refs(tags: frozenset[str], specs: list[VariableSpec]) -> tuple[ArrayRef, ...]:
@@ -282,4 +390,5 @@ def load_scene_variables(page_path: str | Path | None = None) -> SceneVariables:
         specs=specs,
         bound_tags=bound_tags,
         array_refs=_array_refs(bound_tags, specs),
+        member_specs=_member_specs(bound_tags, specs, page),
     )

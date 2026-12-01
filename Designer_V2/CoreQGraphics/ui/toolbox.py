@@ -26,8 +26,8 @@ from ..g_view import ELEMENT_MIME_TYPE, TEMPLATE_MIME_TYPE
 from .template_store import ToolboxTemplate
 
 CATEGORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("基本图元", ("rect", "circle", "line", "triangle", "polygon", "polyline",
-                 "bezier")),
+    ("基本图元", ("rect", "table", "circle", "line", "triangle", "polygon",
+                 "polyline", "bezier")),
     ("文本与素材", ("text", "image")),
     ("功能控件", ( "widget", "group")),
     ("控件变体", WIDGET_TOOL_KEYS),
@@ -65,6 +65,13 @@ def _icon(key: str) -> QIcon:
     if (key == "widget" or key.startswith("widget:")
             or key in ("rect", "image", "text", "checkbox", "group")):
         p.drawRect(*r)
+    if key == "table":
+        # 网格缩略图：外框 + 3 列 2 行内部线（示意 6×8 的表格）
+        p.drawRect(*r)
+        for gx in (11, 18):
+            p.drawLine(gx, 4, gx, 24)
+        for gy in (11, 17):
+            p.drawLine(4, gy, 24, gy)
     if key == "circle":
         p.drawEllipse(*r)
     if key == "line":

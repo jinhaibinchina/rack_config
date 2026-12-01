@@ -3253,6 +3253,996 @@
                     ]
                 }
             ]
+        },
+        {
+            "id": "tpl_3",
+            "name": "伺服面板",
+            "root_id": 188,
+            "width": 482.93200826747,
+            "height": 247.32429537022472,
+            "created_at": "2026-11-30T17:28:14",
+            "items": [
+                {
+                    "id": 188,
+                    "name": "group_188",
+                    "type": "group",
+                    "parent_id": 0,
+                    "children_ids": [
+                        151,
+                        152,
+                        160,
+                        150,
+                        153,
+                        144,
+                        145,
+                        146,
+                        154,
+                        162,
+                        156,
+                        158,
+                        149,
+                        159,
+                        187,
+                        155,
+                        161,
+                        148,
+                        157,
+                        147
+                    ],
+                    "group_id": 0,
+                    "center_pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "origin_pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "width": 482.93200826747,
+                    "height": 247.32429537022472,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": false,
+                        "fill_color": "#00ff00",
+                        "opacity": 255,
+                        "cornerRadius": 0.0
+                    },
+                    "zValue": 146.0
+                },
+                {
+                    "id": 144,
+                    "name": "group_188_控件_144",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -184.026,
+                        "y": -78.391
+                    },
+                    "origin_pos": {
+                        "x": -184.026,
+                        "y": -78.391
+                    },
+                    "width": 76.19052619637858,
+                    "height": 30.34488978023857,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 127.0,
+                    "widgetType": "label",
+                    "widgetText": "",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "widgetValue": {
+                            "tag": "GlobalVars.GVL_HMI.asServoStatus[3].fPositionNow",
+                            "apply": "number",
+                            "mode": "r"
+                        }
+                    }
+                },
+                {
+                    "id": 145,
+                    "name": "group_188_文本_145",
+                    "type": "text",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -185.626,
+                        "y": -51.571
+                    },
+                    "origin_pos": {
+                        "x": -185.626,
+                        "y": -51.571
+                    },
+                    "width": 69.0,
+                    "height": 22.515625,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 0,
+                        "fill": false,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10,
+                        "text_align": "left"
+                    },
+                    "zValue": 128.0,
+                    "context": "实际位置"
+                },
+                {
+                    "id": 146,
+                    "name": "group_188_控件_146",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -77.442,
+                        "y": -78.638
+                    },
+                    "origin_pos": {
+                        "x": -77.442,
+                        "y": -78.638
+                    },
+                    "width": 76.19052619637858,
+                    "height": 30.34488978023857,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 129.0,
+                    "widgetType": "label",
+                    "widgetText": "",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "widgetValue": {
+                            "tag": "GlobalVars.GVL_HMI.asServoStatus[3].fVelocityNow",
+                            "apply": "number",
+                            "mode": "r"
+                        }
+                    }
+                },
+                {
+                    "id": 147,
+                    "name": "group_188_文本_147",
+                    "type": "text",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -80.621,
+                        "y": -51.543
+                    },
+                    "origin_pos": {
+                        "x": -80.621,
+                        "y": -51.543
+                    },
+                    "width": 69.0,
+                    "height": 22.515625,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 0,
+                        "fill": false,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10,
+                        "text_align": "left"
+                    },
+                    "zValue": 130.0,
+                    "context": "实际速度"
+                },
+                {
+                    "id": 148,
+                    "name": "group_188_控件_148",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 21.309,
+                        "y": -58.06
+                    },
+                    "origin_pos": {
+                        "x": 21.309,
+                        "y": -58.06
+                    },
+                    "width": 58.018698056509194,
+                    "height": 79.23741784498092,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 1,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 131.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "停止",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].stop",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].stop",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 149,
+                    "name": "group_188_控件_149",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 168.351,
+                        "y": -79.549
+                    },
+                    "origin_pos": {
+                        "x": 168.351,
+                        "y": -79.549
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 132.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "复位",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].acknowErr",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].acknowErr",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 150,
+                    "name": "group_188_控件_150",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 92.865,
+                        "y": -37.204
+                    },
+                    "origin_pos": {
+                        "x": 92.865,
+                        "y": -37.204
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 133.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "定位",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].absExecute",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].absExecute",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 151,
+                    "name": "group_188_控件_151",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 92.965,
+                        "y": 2.497
+                    },
+                    "origin_pos": {
+                        "x": 92.965,
+                        "y": 2.497
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 134.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "使能",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "clicked": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].enable",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "toggle"
+                        }
+                    }
+                },
+                {
+                    "id": 152,
+                    "name": "group_188_控件_152",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 94.489,
+                        "y": 43.188
+                    },
+                    "origin_pos": {
+                        "x": 94.489,
+                        "y": 43.188
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 135.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "回零",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].getHome",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].getHome",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 153,
+                    "name": "group_188_控件_153",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 20.492,
+                        "y": 43.9
+                    },
+                    "origin_pos": {
+                        "x": 20.492,
+                        "y": 43.9
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 136.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "点动-",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].jogNegitive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].jogNegitive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 154,
+                    "name": "group_188_控件_154",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 170.184,
+                        "y": 43.188
+                    },
+                    "origin_pos": {
+                        "x": 170.184,
+                        "y": 43.188
+                    },
+                    "width": 61.59023973537078,
+                    "height": 30.64455841828151,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 137.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "点动+",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].jogPositive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].jogPositive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 155,
+                    "name": "group_188_控件_155",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 19.565,
+                        "y": 87.796
+                    },
+                    "origin_pos": {
+                        "x": 19.565,
+                        "y": 87.796
+                    },
+                    "width": 60.8155905080405,
+                    "height": 29.213124424832852,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 138.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "寸动-",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].InchNegitive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].InchNegitive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 156,
+                    "name": "group_188_控件_156",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 170.122,
+                        "y": 86.819
+                    },
+                    "origin_pos": {
+                        "x": 170.122,
+                        "y": 86.819
+                    },
+                    "width": 62.735979414274645,
+                    "height": 29.042086652125644,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 139.0,
+                    "widgetType": "pushbutton",
+                    "widgetText": "寸动+",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "pressed": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].InchPositive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "set"
+                        },
+                        "released": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].InchPositive",
+                            "apply": "bool",
+                            "mode": "w",
+                            "action": "reset"
+                        }
+                    }
+                },
+                {
+                    "id": 157,
+                    "name": "group_188_控件_157",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -88.221,
+                        "y": -23.17
+                    },
+                    "origin_pos": {
+                        "x": -88.221,
+                        "y": -23.17
+                    },
+                    "width": 97.13211338317244,
+                    "height": 26.457986756583075,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 140.0,
+                    "widgetType": "spinbox",
+                    "widgetText": "",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "widgetValue": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].absDistance",
+                            "apply": "number",
+                            "mode": "rw"
+                        }
+                    }
+                },
+                {
+                    "id": 158,
+                    "name": "group_188_控件_158",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -89.053,
+                        "y": 11.792
+                    },
+                    "origin_pos": {
+                        "x": -89.053,
+                        "y": 11.792
+                    },
+                    "width": 97.13211338317244,
+                    "height": 26.457986756583075,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 141.0,
+                    "widgetType": "spinbox",
+                    "widgetText": "",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "widgetValue": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].velocity",
+                            "apply": "number",
+                            "mode": "rw"
+                        }
+                    }
+                },
+                {
+                    "id": 159,
+                    "name": "group_188_控件_159",
+                    "type": "widget",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -88.36,
+                        "y": 88.99
+                    },
+                    "origin_pos": {
+                        "x": -88.36,
+                        "y": 88.99
+                    },
+                    "width": 97.13211338317244,
+                    "height": 26.457986756583075,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": 142.0,
+                    "widgetType": "spinbox",
+                    "widgetText": "",
+                    "widgetFontSize": 12,
+                    "widgetFontFamily": "",
+                    "widgetColor": "#000000",
+                    "widgetBackground": "#ffffff",
+                    "bindings": {
+                        "widgetValue": {
+                            "tag": "GlobalVars.GVL_HMI.asManualServo[3].inchDistance",
+                            "apply": "number",
+                            "mode": "rw"
+                        }
+                    }
+                },
+                {
+                    "id": 160,
+                    "name": "group_188_文本_160",
+                    "type": "text",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -187.019,
+                        "y": -21.633
+                    },
+                    "origin_pos": {
+                        "x": -187.019,
+                        "y": -21.633
+                    },
+                    "width": 69.0,
+                    "height": 22.515625,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 0,
+                        "fill": false,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10,
+                        "text_align": "left"
+                    },
+                    "zValue": 143.0,
+                    "context": "设定位置"
+                },
+                {
+                    "id": 161,
+                    "name": "group_188_文本_161",
+                    "type": "text",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -186.275,
+                        "y": 11.864
+                    },
+                    "origin_pos": {
+                        "x": -186.275,
+                        "y": 11.864
+                    },
+                    "width": 69.0,
+                    "height": 22.515625,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 0,
+                        "fill": false,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10,
+                        "text_align": "left"
+                    },
+                    "zValue": 144.0,
+                    "context": "设定速度"
+                },
+                {
+                    "id": 162,
+                    "name": "group_188_文本_162",
+                    "type": "text",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": -184.108,
+                        "y": 90.221
+                    },
+                    "origin_pos": {
+                        "x": -184.108,
+                        "y": 90.221
+                    },
+                    "width": 69.0,
+                    "height": 22.515625,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 0,
+                        "fill": false,
+                        "fill_color": "#919191",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10,
+                        "text_align": "left"
+                    },
+                    "zValue": 145.0,
+                    "context": "寸动位移"
+                },
+                {
+                    "id": 187,
+                    "name": "group_188_矩形_184_2_2",
+                    "type": "rect",
+                    "parent_id": 188,
+                    "children_ids": [],
+                    "group_id": 188,
+                    "center_pos": {
+                        "x": 0.0,
+                        "y": 0.001
+                    },
+                    "origin_pos": {
+                        "x": 0.0,
+                        "y": 0.001
+                    },
+                    "width": 482.93200826747005,
+                    "height": 247.32429537022475,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#ffaa7f",
+                        "opacity": 255,
+                        "cornerRadius": 27.0,
+                        "font_size": 10,
+                        "fill_style": "dense2"
+                    },
+                    "zValue": -5.0
+                }
+            ]
+        },
+        {
+            "id": "tpl_4",
+            "name": "group_1669",
+            "root_id": 1669,
+            "width": 824.5897036575518,
+            "height": 219.46619219979777,
+            "created_at": "2026-12-01T10:46:51",
+            "items": [
+                {
+                    "id": 1669,
+                    "name": "group_1669",
+                    "type": "group",
+                    "parent_id": 0,
+                    "children_ids": [
+                        1664,
+                        1663
+                    ],
+                    "group_id": 0,
+                    "center_pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "origin_pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "width": 824.5897036575518,
+                    "height": 219.46619219979777,
+                    "rotate": 0.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": false,
+                        "fill_color": "#00ff00",
+                        "opacity": 255,
+                        "cornerRadius": 0.0
+                    },
+                    "zValue": 0.0
+                },
+                {
+                    "id": 1663,
+                    "name": "group_1669_文本_1663",
+                    "type": "text",
+                    "parent_id": 1669,
+                    "children_ids": [],
+                    "group_id": 1669,
+                    "center_pos": {
+                        "x": -10.179,
+                        "y": -8.746
+                    },
+                    "origin_pos": {
+                        "x": -10.179,
+                        "y": -8.746
+                    },
+                    "width": 795.6568280117768,
+                    "height": 133.1347342099949,
+                    "rotate": -5.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#ff5500",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 71,
+                        "font_family": "汇文明朝体"
+                    },
+                    "zValue": -1.0,
+                    "context": "缓存料架状态监视"
+                },
+                {
+                    "id": 1664,
+                    "name": "group_1669_矩形_1664",
+                    "type": "rect",
+                    "parent_id": 1669,
+                    "children_ids": [],
+                    "group_id": 1669,
+                    "center_pos": {
+                        "x": 11.193,
+                        "y": 4.121
+                    },
+                    "origin_pos": {
+                        "x": 11.193,
+                        "y": 4.121
+                    },
+                    "width": 792.7849960040919,
+                    "height": 142.67134861935105,
+                    "rotate": -5.0,
+                    "style": {
+                        "stroke": "#000000",
+                        "strokeWidth": 2,
+                        "fill": true,
+                        "fill_color": "#000000",
+                        "opacity": 255,
+                        "cornerRadius": 0.0,
+                        "font_size": 10
+                    },
+                    "zValue": -2.0
+                }
+            ]
         }
     ]
 }

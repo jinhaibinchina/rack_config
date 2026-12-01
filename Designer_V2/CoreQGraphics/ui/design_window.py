@@ -499,6 +499,16 @@ class DesignerWindow(QMainWindow):
                 "设计模式下不能移动 / 旋转 / 缩放，但可选中、改名、改外观、复制和删除。\n"
                 "变量管理：Ctrl+Shift+V 打开变量组 / 变量表，支持采集与告警字段、\n"
                 "CSV 导入导出；变量名自动补全到「属性 → 变量 tag」，并显示被引用数。\n"
+                "多选：「共同属性」页可一次修改所有选中图元的共有属性（显示 / 锁定 / 层级 / "
+                "描边 / 填充 / 不透明度；全是文本时还有字体字号对齐），\n"
+                "              取值不一致的字段标 ＊，一次编辑统一写入全部选中图元且只记一个撤销点；\n"
+                "              「选择概要」页仍给出数量 / 类型分布 / Z 范围。\n"
+                "下拉框：选中 combobox 控件，在「控件」页用列表逐项管理选项——\n"
+                "              双击改文字，＋ 新增 / － 删除 / ↑↓ 排序；选项仍存 widgetText。\n"
+                "数值输入：spinbox 的「数值格式」卡片可设格式类型 / 小数位 / 字符域长度 / \n"
+                "              自动补零，与原始 key=value 文本框双向同步，缺省不写键；\n"
+                "              设了字符域长度后上下限按长度与小数位对称推导（含负号位，可输负数），\n"
+                "              手写 min/max 时取较保守的一侧，卡片内「有效范围」实时回显。\n"
                 "变量表是设计数据，本设计器不采集实时 PLC / 料仓状态。",
             )
         elif key == "toggle_visible":
@@ -939,10 +949,11 @@ class DesignerWindow(QMainWindow):
         can_capture = self._selected_template_item() is not None
         self.actions["save_template"].setEnabled(can_capture)
         self.toolbox.set_capture_enabled(can_capture)
-        can_boolean = len(self.scene.boolean_items()) >= 2
+        # 只做 enable 判定：新方法从选中集出发，不再遍历整页 index.order。
+        can_boolean = self.scene.can_boolean_selection()
         for operation in (BOOL_UNION, BOOL_INTERSECT, BOOL_SUBTRACT, BOOL_XOR):
             self.actions[f"boolean_{operation}"].setEnabled(can_boolean)
         self.actions["outline_to_path"].setEnabled(
-            self.scene.can_close_outline())
+            self.scene.can_close_outline_selection())
 
 

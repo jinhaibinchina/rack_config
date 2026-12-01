@@ -58,6 +58,9 @@ from Designer_V2.CoreQGraphics.ui.variable_manager import (  # noqa: E402
     ALL_GROUP, COLUMNS, GROUP_ROLE, KIND_ROLE, PATH_ROLE, REF_ROLE,
     VIEW_COLUMNS,
 )
+from Designer_V2.CoreQGraphics.ui.variable_picker import (  # noqa: E402
+    VAR_ROLE, VariablePickerDialog,
+)
 from Designer_V2.CoreQGraphics.variable_model import (  # noqa: E402
     VariableStore, canonical_poll, count_binding_refs, display_value,
     normalize_variable, parse_value,
@@ -1367,6 +1370,75 @@ def main() -> int:
     check("属性面板有位置绑定行",
           panel_pos.findChild(QComboBox, "bindTag_offsetX") is not None
           and panel_pos.findChild(QComboBox, "bindTag_offsetY") is not None)
+
+    # [17] 变量选择器：父变量类型不兼容时，兼容的结构体成员仍要可选。
+    print("\n[17] 变量选择器结构体成员")
+    demo_store = VariableStore()
+    demo_store.load({"groups": [
+        {"id": "g1", "name": "Demo", "variables": [
+            {"name": "asManualServo", "type": "Int16",
+             "address": "ns=4;s=Demo.asManualServo", "array_dims": [[0, 4]],
+             "members": [{"name": "enable", "type": "Bool"},
+                         {"name": "velocity", "type": "Float64"}]},
+        ]},
+    ]})
+    demo_store.groups[0]["name"] = "GlobalVars"
+    picker = VariablePickerDialog(demo_store.tree_snapshot(), frozenset({"Bool"}))
+    picker.search.setText("asManualServo")
+    paths: list[str] = []
+    parent_selectable = False
+
+    def collect_picker_items(node) -> None:
+        for i in range(node.childCount()):
+            child = node.child(i)
+            payload = child.data(0, VAR_ROLE)
+            if payload:
+                paths.append(str(payload["path"]))
+                if str(payload["path"]).endswith("asManualServo"):
+                    parent_selectable = True
+            collect_picker_items(child)
+
+    collect_picker_items(picker.tree.topLevelItem(0))
+    check("Bool 过滤下能看到结构体 Bool 成员",
+          "GlobalVars.asManualServo.enable" in paths, str(paths))
+    check("类型不兼容的父变量不可选",
+          not parent_selectable and "GlobalVars.asManualServo.velocity" not in paths,
+          str(paths))
+    picker.close()
+    picker.deleteLater()
+
+    # [17b] 结构体数组的成员节点地址带 [1]：选择器拼 tag 不能漏掉下标。
+    idx_store = VariableStore()
+    idx_store.load({"groups": [
+        {"id": "g1", "name": "GlobalVars", "variables": [], "groups": [
+            {"id": "g2", "name": "GVL_HMI", "variables": [
+                {"name": "asManualServo", "type": "Int16",
+                 "address": "ns=4;s=Demo.asManualServo",
+                 "array_dims": [[0, 4]],
+                 "members": [{"name": "acknowErr", "type": "Bool",
+                              "note": "DeviceSet/.../asManualServo[1]/acknowErr"}]},
+            ]},
+        ]},
+    ]})
+    picker_idx = VariablePickerDialog(idx_store.tree_snapshot(),
+                                      frozenset({"Bool"}))
+    picker_idx.search.setText("asManualServo")
+    idx_paths: list[str] = []
+
+    def collect_idx(node) -> None:
+        for i in range(node.childCount()):
+            child = node.child(i)
+            payload = child.data(0, VAR_ROLE)
+            if payload:
+                idx_paths.append(str(payload["path"]))
+            collect_idx(child)
+
+    collect_idx(picker_idx.tree.topLevelItem(0))
+    check("结构体数组成员 tag 带下标",
+          "GlobalVars.GVL_HMI.asManualServo[1].acknowErr" in idx_paths,
+          str(idx_paths))
+    picker_idx.close()
+    picker_idx.deleteLater()
 
     print("\n" + ("FAILED: %d 项\n" % len(FAILURES) if FAILURES else "ALL PASS\n"))
     return 1 if FAILURES else 0

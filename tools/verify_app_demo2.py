@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from App_Demo2.demo_app import build  # noqa: E402
@@ -30,6 +31,7 @@ from App_Demo2.scene_variables import DEFAULT_SCENE, load_scene_variables  # noq
 STORAGE_TAG = "GlobalVars.GVL_HMI.displayStorageInfo.axHasBox[0,0]"
 STORAGE_TAG_01 = "GlobalVars.GVL_HMI.displayStorageInfo.axHasBox[0,1]"
 STATION_TAG = "GlobalVars.GVL_HMI.displayWorkstationInfo.axHasBox[0]"
+MEMBER_TAG = "GlobalVars.GVL_HMI.asManualServo[1].stop"
 results: list[tuple[str, bool, str]] = []
 
 
@@ -74,7 +76,8 @@ def main() -> int:
             if isinstance(entry, dict) and entry.get("tag"):
                 bindings.append((str(item.get("name")), str(entry["tag"]),
                                  str(field), str(entry.get("mode") or "r")))
-    read_tags = {tag for _, tag, _, mode in bindings if mode in ("r", "rw")}
+    read_entries = [b for b in bindings if b[3] in ("r", "rw")]
+    read_tags = {tag for _, tag, _, _ in read_entries}
     write_bindings = [b for b in bindings if b[3] in ("w", "rw")]
 
     check("场景变量解析", len(variables.specs) == 162,
@@ -84,7 +87,17 @@ def main() -> int:
           f"数组元素 {len(variables.array_refs)} 个")
     check("绑定点位可解析",
           all(variables.resolve_spec(tag) for _, tag, _, _ in bindings),
-          f"{len(bindings)} 条绑定（读 {len(read_tags)} / 写 {len(write_bindings)}）")
+          f"{len(bindings)} 条绑定（读 {len(read_entries)} / 写 {len(write_bindings)}）")
+
+    member_spec = variables.by_tag(MEMBER_TAG)
+    check("结构体成员 tag 解析到节点",
+          member_spec is not None and variables.is_member_tag(MEMBER_TAG)
+          and member_spec.type_name == "Bool"
+          and member_spec.node_id.endswith("asManualServo[1].stop"),
+          member_spec.node_id if member_spec else "未解析")
+    check("结构体成员 tag 进订阅映射",
+          variables.node_map.get(MEMBER_TAG) ==
+          (member_spec.node_id if member_spec else None))
 
     window, bridge, server = build(
         "sim", endpoint=ENDPOINT, auto_step=False, publish_ms=100)
@@ -93,9 +106,9 @@ def main() -> int:
         check("场景装载", len(stage.elements()) == len(page.get("items", ())),
               stage.report())
         check("设计态绑定注册",
-              stage.page_binding_count() == len(read_tags)
+              stage.page_binding_count() == len(read_entries)
               and stage.page_write_count() == len(write_bindings),
-              f"读 {stage.page_binding_count()}/{len(read_tags)}，"
+              f"读 {stage.page_binding_count()}/{len(read_entries)}，"
               f"写 {stage.page_write_count()}/{len(write_bindings)}")
 
         ok = wait_until(app, lambda: bridge.connected, 12.0)
@@ -104,6 +117,17 @@ def main() -> int:
             tag in bridge.values() for tag in read_tags), 12.0)
         check("订阅初值到达（含派生 tag）", ok,
               f"已收 {len(bridge.values())} 个点")
+
+        # 结构体成员是独立节点：派生 tag 必须按真实 NodeId 写入并回读标量。
+        ok = MEMBER_TAG in bridge.values()
+        check("结构体成员节点订阅", ok,
+              f"{MEMBER_TAG}={bridge.value(MEMBER_TAG)!r}")
+        ok = bridge.write(MEMBER_TAG, True)
+        ok = ok and wait_until(
+            app, lambda: bridge.value(MEMBER_TAG) is True, 6.0)
+        check("结构体成员 tag 写入", ok,
+              f"{MEMBER_TAG}={bridge.value(MEMBER_TAG)!r}, "
+              f"last_error={bridge._client.last_error if bridge._client else ''!r}")  # noqa: SLF001
 
         # 真机 OPC UA 会把二维数组回传成 list[list[bool]]（20 行 × 10 列），
         # 派生 tag 必须取到标量元素，不能把整行塞给 bool 绑定。
@@ -158,6 +182,68 @@ def main() -> int:
                     app, lambda: bool(bridge.value(pressed[1])) is True, 6.0)
             check("按钮事件写 OPC UA（置位）", ok,
                   f"{pressed[0]} → {pressed[1]}={bridge.value(pressed[1])!r}")
+
+        member_button = next(
+            ((n, t) for n, t, f, _ in bindings
+             if f == "pressed" and t == MEMBER_TAG), None)
+        if member_button is not None:
+            bridge.write(MEMBER_TAG, False)
+            pump(app, 0.2)
+            button = stage.widget(member_button[0])
+            ok = isinstance(button, QPushButton)
+            if ok:
+                button.pressed.emit()  # type: ignore[union-attr]
+                ok = wait_until(
+                    app, lambda: bridge.value(MEMBER_TAG) is True, 6.0)
+            check("按钮事件写结构体成员", ok,
+                  f"{member_button[0]} → {MEMBER_TAG}={bridge.value(MEMBER_TAG)!r}, "
+                  f"last_error={bridge._client.last_error if bridge._client else ''!r}")  # noqa: SLF001
+
+        # 日志行文本变长时不能扩框（会以中心为锚点盖住相邻图元），
+        # 应固定设计框、只缩字号；实在装不下时给出省略号文本。
+        text_binding = next(
+            ((n, t) for n, t, f, _ in bindings if f == "context"), None)
+        if text_binding is not None:
+            text_item = stage.element_of(text_binding[0])
+            it = text_item.item() if text_item else None
+            if it is not None:
+                rect_before = it.boundingRect()
+                font_before = float(it._style.font_size)
+                long_text = ("2026-10-08-15:21:37.8 MOVL Plan SUCCESS: "
+                             "s=2643.01,v0=0.00,vmax=2444.54") * 30
+                ok = bridge.write(text_binding[1], long_text)
+                ok = ok and wait_until(
+                    app, lambda: bridge.value(text_binding[1]) == long_text, 6.0)
+                pump(app, 0.4)
+                rect_after = it.boundingRect()
+                elided = getattr(it, "_runtime_text", None)
+                check("长文本不撑破设计框",
+                      ok and rect_after.width() == rect_before.width()
+                      and rect_after.height() == rect_before.height(),
+                      f"{rect_before.width():.1f}×{rect_before.height():.1f} → "
+                      f"{rect_after.width():.1f}×{rect_after.height():.1f}")
+                check("长文本缩字号并省略",
+                      float(it._style.font_size) <= font_before
+                      and bool(elided) and elided != long_text,
+                      f"字号 {font_before:.0f} → {it._style.font_size:.0f}, "
+                      f"显示 {str(elided)[:40]!r}")
+
+        view = stage.view
+        check("运行态画布缩放已开启",
+              view.is_zoom_enabled() and view.is_pan_enabled()
+              and view.fit_mode == "none")
+        anchor = QPoint(240, 180)
+        pump(app, 0.2)   # 等初始 fit_scene 跑完
+        scale_before = view.transform().m11()
+        scene_before = view.mapToScene(anchor)
+        view._zoom_at(anchor, 1.2)  # noqa: SLF001 - 门禁直测缩放锚点
+        scene_after = view.mapToScene(anchor)
+        check("滚轮缩放以光标为锚点",
+              view.transform().m11() > scale_before
+              # 滚动条值是整数像素，锚点误差按 1px 折算到场景坐标（约 2.5）
+              and (scene_after - scene_before).manhattanLength() < 3.0,
+              f"scale {scale_before:.3f} → {view.transform().m11():.3f}, "
+              f"锚点漂移 {(scene_after - scene_before).manhattanLength():.3f}")
 
         check("运行态零污染", stage.scene.page_data() == page,
               "page_data() == demo_test.json")

@@ -5,9 +5,12 @@
 保证新旧属性面板外观一致。字段绑定这一层全部按 ``BaseItem`` 重写。
 
 对齐旧 ``NavigationContentWidget`` 的交互：左侧分页树 + 右侧 QStackedWidget，
-单选显示「常规 / 外观 / 布局」+ 类型特有页；多选与空选中显示只读汇总页。
-多选只给统计概要，不再逐项罗列图元清单（具体图元交给画布 / 图层树）。
-编辑信号直写图元（无「应用」按钮），改完调 ``scene.notify_edit()``。
+单选显示「常规 / 外观 / 布局」+ 类型特有页；空选中显示只读页面属性页。
+多选显示「共同属性」+「选择概要」两页：前者把所有选中图元共有的属性摆成
+可编辑字段，取值不一致的字段标 ＊ 并用三态复选框 / 占位下拉提示，一次编辑
+写入全部选中图元；后者只给统计概要，不逐项罗列图元清单（具体图元交给画布 /
+图层树）。两种模式的编辑信号都直写图元（无「应用」按钮），改完统一调
+``scene.notify_edit()``，多选显式带 ids，一次编辑只产生一个撤销点。
 """
 
 from __future__ import annotations
@@ -16,9 +19,9 @@ from PySide6.QtCore import QFileInfo, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
-    QListWidget, QPushButton, QSplitter, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QPushButton, QSplitter, QStackedWidget,
+    QTableWidget, QTableWidgetItem, QToolButton, QToolTip, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 # 纯控件层：与旧属性面板共用，零业务依赖
@@ -37,8 +40,9 @@ from ..g_style import (
     parse_color,
 )
 from ..g_widgets import (
-    WIDGET_DEFAULTS, WIDGET_VARIANTS, WIDGET_VARIANT_LABELS,
-    normalize_variant, widget_variant,
+    SPIN_NOTATION_KEYS, SPIN_NOTATION_LABELS, WIDGET_DEFAULTS, WIDGET_VARIANTS,
+    WIDGET_VARIANT_LABELS, normalize_variant, set_spin_format, widget_options,
+    widget_spin_format, widget_variant,
 )
 from ..g_binding import (
     ACTION_KINDS, APPLY_KINDS, DEFAULT_ACTION, DEFAULT_APPEARANCE_RANGES,
@@ -70,6 +74,130 @@ def _brush_style_icon(key: str, size: int = 16) -> QIcon:
     finally:
         painter.end()
     return QIcon(pix)
+
+
+class ComboOptionsEditor(QWidget):
+    """combobox 选项的可视化编辑器：逐项增删改 + 上下排序。
+
+    选项在 page JSON 里没有独立字段，仍存 ``widgetText``、按行拆分（唯一真值
+    是 ``g_widgets.widget_options``）。这里只做「列表 ↔ 多行文本」的双向视图：
+    每次编辑都把当前选项按行 join 写回 ``widgetText``，与运行态自绘 / 真实
+    QComboBox 共用同一份解析口径，不新增字段、不碰几何。
+
+    * 双击条目就地改文字；回车 / 失焦后触发 ``itemChanged`` 自动提交。
+    * 「新增 / 删除 / 上移 / 下移」按钮维护顺序；空白行在写回时保留原样，
+      由 ``widget_options`` 统一去空白（所见即运行态所得）。
+    * 读回时若文本为空，按 ``widget_options`` 的缺省显示单项「选项 1」。
+    """
+
+    optionsChanged = Signal(str)
+
+    def __init__(self, text: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("comboOptionsEditor")
+        self._updating = False
+        self._options = widget_options(text)   # 空文本 → ["选项 1"]
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(4)
+
+        self.list = QListWidget(self)
+        self.list.setObjectName("comboOptionsList")
+        self.list.setEditTriggers(
+            QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.list.setFixedHeight(112)
+        self.list.setToolTip("双击选项可直接改文字")
+        self._fill_list()
+        self.list.itemChanged.connect(self._on_item_changed)
+        outer.addWidget(self.list)
+
+        tools = QWidget(self)
+        tools.setObjectName("comboOptionsTools")
+        row = QHBoxLayout(tools)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        self.btn_add = QToolButton(tools)
+        self.btn_add.setObjectName("comboOptionsAdd")
+        self.btn_add.setText("＋ 新增")
+        self.btn_del = QToolButton(tools)
+        self.btn_del.setObjectName("comboOptionsDelete")
+        self.btn_del.setText("－ 删除")
+        self.btn_up = QToolButton(tools)
+        self.btn_up.setObjectName("comboOptionsUp")
+        self.btn_up.setText("↑ 上移")
+        self.btn_down = QToolButton(tools)
+        self.btn_down.setObjectName("comboOptionsDown")
+        self.btn_down.setText("↓ 下移")
+        for b in (self.btn_add, self.btn_del, self.btn_up, self.btn_down):
+            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            row.addWidget(b)
+        row.addStretch(1)
+        self.btn_add.clicked.connect(self.add_option)
+        self.btn_del.clicked.connect(self.delete_selected)
+        self.btn_up.clicked.connect(lambda: self.move_selected(-1))
+        self.btn_down.clicked.connect(lambda: self.move_selected(1))
+        outer.addWidget(tools)
+
+    # -- 列表 ↔ 文本 ---------------------------------------------------
+    def _fill_list(self) -> None:
+        self._updating = True
+        try:
+            self.list.clear()
+            for option in self._options:
+                item = QListWidgetItem(option)
+                item.setFlags(item.flags() | Qt.ItemIsEditable)
+                self.list.addItem(item)
+            if self.list.count():
+                self.list.setCurrentRow(0)
+        finally:
+            self._updating = False
+
+    def _commit_list(self) -> None:
+        """把列表当前内容写回真值文本并发信号（去重由 set_page_field 兜底）。"""
+        self._options = [self.list.item(i).text() for i in range(self.list.count())]
+        self.optionsChanged.emit("\n".join(self._options))
+
+    def _on_item_changed(self, _item) -> None:
+        if not self._updating:
+            self._commit_list()
+
+    # -- 编辑动作 ------------------------------------------------------
+    def add_option(self) -> None:
+        item = QListWidgetItem(f"选项 {self.list.count() + 1}")
+        item.setFlags(item.flags() | Qt.ItemIsEditable)
+        self.list.addItem(item)
+        self.list.setCurrentItem(item)
+        self._commit_list()
+        # 新增即进入编辑态，用户可直接改文字
+        self.list.editItem(item)
+
+    def delete_selected(self) -> None:
+        row = self.list.currentRow()
+        if row < 0:
+            return
+        self.list.takeItem(row)
+        self.list.setCurrentRow(min(row, self.list.count() - 1))
+        self._commit_list()
+
+    def move_selected(self, delta: int) -> None:
+        row = self.list.currentRow()
+        target = row + delta
+        if row < 0 or target < 0 or target >= self.list.count():
+            return
+        self._updating = True
+        try:
+            item = self.list.takeItem(row)
+            self.list.insertItem(target, item)
+            self.list.setCurrentRow(target)
+        finally:
+            self._updating = False
+        self._commit_list()
+
+    def text(self) -> str:
+        """当前选项按行 join（供外部读回，不触发信号）。"""
+        return "\n".join(self.list.item(i).text()
+                         for i in range(self.list.count()))
 
 
 class PropertyPanel(QWidget):
@@ -104,6 +232,13 @@ class PropertyPanel(QWidget):
         # 当前绑定页里存活的 (tag 下拉, 属性字段)；变量表改动时由
         # set_variable_names 原地刷新候选，不必重建整页。
         self._bind_tag_combos: list = []
+        # 父对象下拉候选缓存：(id, 显示名)。选中时重建整块面板，候选要列出
+        # 全部图元；图元上千时很贵，只在图元集合 / 名字变化时失效。
+        self._parent_cached: list[tuple[int, str]] | None = None
+        self._bound: list[tuple] = []
+        # 单选分页按需构建：选中时只建当前可见页，其余切到时才建。
+        self._pending_pages: dict[str, tuple[str, object]] = {}
+        self._built_pages: set[str] = set()
         # 值域表回填 / 增删行时的重入守卫
         self._updating_ranges = False
 
@@ -135,10 +270,43 @@ class PropertyPanel(QWidget):
     # 外部入口
     # ------------------------------------------------------------------
     def set_scene(self, scene) -> None:
+        # 换场景先解绑旧信号，避免旧场景回调串到新场景。
+        for sig, slot in self._bound:
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        self._bound = []
+        self._parent_cached = None
         self.scene = scene
         if scene is not None:
-            scene.geometryChanged.connect(self.refresh_geometry)
+            pairs = [
+                (scene.geometryChanged, self.refresh_geometry),
+                # 父对象下拉显示 get_name()：改名走 itemChanged，增删 / 层级
+                # 走 structureChanged；contentChanged 兜底（单击选中不发它）。
+                (scene.itemChanged, self._invalidate_parent_options),
+                (scene.structureChanged, self._invalidate_parent_options),
+                (scene.contentChanged, self._invalidate_parent_options),
+            ]
+            for sig, slot in pairs:
+                sig.connect(slot)
+                self._bound.append((sig, slot))
         self.update_for_selected(None)
+
+    def _invalidate_parent_options(self, *_args) -> None:
+        self._parent_cached = None
+
+    def _parent_options(self) -> list[tuple[int, str]]:
+        """父对象下拉候选（id, 显示名），按 all_items() 顺序缓存。"""
+        if self._parent_cached is None:
+            scene = self.scene
+            items = scene.all_items() if scene is not None and hasattr(
+                scene, "all_items") else ()
+            self._parent_cached = [
+                (int(it.item_id), f"{it.get_name()}  #{it.item_id}")
+                for it in items
+            ]
+        return self._parent_cached
 
     def set_variable_names(self, names, types=None, tree: dict | None = None) -> None:
         """更新「属性 → 变量 tag」下拉的候选（名 + 类型 + 组树），原地刷新。
@@ -167,9 +335,11 @@ class PropertyPanel(QWidget):
         self._font_boxes.clear()
         self._family_boxes.clear()
         self._bind_tag_combos.clear()
+        self._pending_pages.clear()
+        self._built_pages.clear()
         if isinstance(target, (list, tuple)):
             self._build_multi(target)
-            self.header.set_object("多", f"{len(target)} 个图元", "多选 · 只做汇总")
+            self.header.set_object("多", f"{len(target)} 个图元", "多选 · 可批量编辑共有属性")
         elif target is None:
             self._build_scene()
             n = len(self.scene.all_items()) if self.scene is not None else 0
@@ -184,15 +354,19 @@ class PropertyPanel(QWidget):
         self._select_page(self._last_page.get(namespace, ""))
 
     def _select_page(self, key: str) -> None:
+        if not self.stack.count():
+            return
+        if not key:
+            key = self.stack.widget(0).objectName()
+        self._ensure_page(key)
         for i in range(self.stack.count()):
             widget = self.stack.widget(i)
-            if key and widget.objectName() == key:
+            if widget.objectName() == key:
                 self.stack.setCurrentIndex(i)
                 self._sync_nav(key)
                 return
-        if self.stack.count():
-            self.stack.setCurrentIndex(0)
-            self._sync_nav(self.stack.widget(0).objectName())
+        self.stack.setCurrentIndex(0)
+        self._sync_nav(self.stack.widget(0).objectName())
 
     def _sync_nav(self, key: str) -> None:
         self.nav.blockSignals(True)
@@ -207,6 +381,7 @@ class PropertyPanel(QWidget):
         if current is None:
             return
         key = str(current.data(0, PAGE_ROLE) or "")
+        self._ensure_page(key)
         for i in range(self.stack.count()):
             if self.stack.widget(i).objectName() == key:
                 self.stack.setCurrentIndex(i)
@@ -302,18 +477,16 @@ class PropertyPanel(QWidget):
     def _make_parent_combo(self, it) -> QComboBox:
         """父对象选择框：列出其它图元，选「（无）」即清除父对象。"""
         combo = QComboBox()
-        combo.addItem("（无）", 0)
-        scene = it.scene()
-        if scene is not None and hasattr(scene, "all_items"):
-            for other in scene.all_items():
-                if other.item_id == it.item_id:
-                    continue
-                combo.addItem(f"{other.get_name()}  #{other.item_id}", other.item_id)
+        # 一次 addItems 灌完，比循环 addItem 快数倍；userData 改用并行 ids
+        # 列表按行号取（局部闭包捕获）。
+        options = [(oid, label) for oid, label in self._parent_options()
+                   if oid != it.item_id]
+        ids = [0] + [oid for oid, _ in options]
+        combo.addItems(["（无）"] + [label for _, label in options])
         cur = int(getattr(it, "parent_id", 0) or 0)
-        idx = combo.findData(cur)
-        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.setCurrentIndex(ids.index(cur) if cur in ids else 0)
         combo.currentIndexChanged.connect(
-            lambda _i: self._set_parent(it, int(combo.currentData()))
+            lambda i: self._set_parent(it, ids[i]) if 0 <= i < len(ids) else None
         )
         return combo
 
@@ -487,22 +660,71 @@ class PropertyPanel(QWidget):
     # 单选：常规 / 外观 / 布局
     # ------------------------------------------------------------------
     def _build_item(self, it) -> None:
-        self._add_page("general", "常规", self._page_general(it))
-        self._add_page("appearance", "外观", self._page_appearance(it))
-        self._add_page("layout", "布局", self._page_layout(it))
-        self._add_page("bindings", "变量绑定", self._page_bindings(it))
+        # 注册页的构建器，nav 立刻建好；真正的控件只在用户切到该页时才建。
+        specs = [
+            ("general", "常规", lambda: self._page_general(it)),
+            ("appearance", "外观", lambda: self._page_appearance(it)),
+            ("layout", "布局", lambda: self._page_layout(it)),
+            ("bindings", "变量绑定", lambda: self._page_bindings(it)),
+        ]
         extra = self._page_specific(it)
         if extra is not None:
             key, title, widget = extra
-            # 类型特有页排在最前（与旧 text/group 页顺序一致）
-            self._insert_first(key, title, widget)
+            # 类型特有页很轻，直接构建并插到最前。
+            widget.setObjectName(key)
+            self._add_page_widget(key, title, widget, index=0)
+        for key, title, builder in specs:
+            self._register_lazy_page(key, title, builder)
 
-    def _insert_first(self, key, title, widget) -> None:
-        widget.setObjectName(key)
-        self.stack.insertWidget(0, widget)
+    def _register_lazy_page(self, key: str, title: str, builder) -> None:
+        """登记未构建的页：nav 有节点，stack 里放一个带布局的占位容器。
+
+        占位容器从一开始就在 stack 里、之后再不摘除——切页时才把真实页
+        addWidget 到它内部。这样避免运行时 removeWidget/insertWidget 一个
+        复杂控件树（PySide6 里那一步要 70ms）。
+        """
+        self._pending_pages[key] = (title, builder)
+        holder = QWidget(self.stack)
+        holder.setObjectName(key)
+        lay = QVBoxLayout(holder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.stack.addWidget(holder)
         node = QTreeWidgetItem([title])
         node.setData(0, PAGE_ROLE, key)
-        self.nav.insertTopLevelItem(0, node)
+        self.nav.addTopLevelItem(node)
+
+    def _ensure_page(self, key: str) -> None:
+        """把真实页塞进占位的容器（只做一次，不替换 stack 里的 widget）。"""
+        pending = self._pending_pages.get(key)
+        if pending is None:
+            return
+        _title, builder = pending
+        widget = builder()
+        widget.setObjectName(key + "_content")
+        for i in range(self.stack.count()):
+            holder = self.stack.widget(i)
+            if holder.objectName() == key:
+                holder.layout().addWidget(widget)
+                break
+        self._pending_pages.pop(key, None)
+        self._built_pages.add(key)
+
+    def _add_page_widget(self, key: str, title: str, widget: QWidget,
+                         index: int | None = None) -> None:
+        if index is None:
+            self.stack.addWidget(widget)
+        else:
+            self.stack.insertWidget(index, widget)
+        node = QTreeWidgetItem([title])
+        node.setData(0, PAGE_ROLE, key)
+        if index is None:
+            self.nav.addTopLevelItem(node)
+        else:
+            self.nav.insertTopLevelItem(index, node)
+
+    def _insert_first(self, key, title, widget) -> None:
+        self._add_page_widget(key, title, widget, index=0)
 
     def _page_general(self, it) -> PropertyPage:
         page = PropertyPage()
@@ -894,25 +1116,25 @@ class PropertyPanel(QWidget):
                     mode_combo.setEnabled(False)
                 card.add_row(("读写方向", mode_combo))
 
-        card.add_hint(
-            "变量下拉按各属性的兼容类型过滤候选（如勾选 / 可见性只列 Bool 变量，"
-            "外观变化只列数值型）；下拉可编辑，手填任意 tag 同样有效。")
-        card.add_hint(
-            "外观变化：绑定数值变量后按值域区间查表变色——命中「下限 ≤ 值 ≤ 上限」的"
-            "第一行就套用它的前景色(描边)/背景色(填充)，都不命中保持设计态颜色；"
-            "Bool 变量用 0/1 两段区间。")
-        card.add_hint(
-            "读：外部按 tag 推值刷新画面显示，不改写设计数据。写：用户操作 widget 控件或"
-            "勾选 checkbox 图元时，把新值作为写请求发给外部（PLC / 数据源），由业务层写设备。")
-        card.add_hint(
-            "只有控件文本 / 控件数值 / 勾选状态三种属性能打开「读写 / 只写」——它们是运行态"
-            "用户能产生新值的入口；其余属性恒为只读。未填 tag 前值类型 / 方向 / 区间表置灰。")
-        card.add_hint(
-            "按钮（pushbutton）额外有「按下时 / 释放时 / 单击时」三行：只接受 Bool 变量，"
-            "方向固定只写；动作可选置位(True) / 复位(False) / 翻转，运行态按事件写变量。")
-        card.add_hint(
-            "X / Y 偏移：绑数值变量，运行态把图元中心移到「设计态初始中心 + 偏移」，"
-            "偏移是场景坐标增量；只改实时变换，不改写设计数据。")
+        # card.add_hint(
+        #     "变量下拉按各属性的兼容类型过滤候选（如勾选 / 可见性只列 Bool 变量，"
+        #     "外观变化只列数值型）；下拉可编辑，手填任意 tag 同样有效。")
+        # card.add_hint(
+        #     "外观变化：绑定数值变量后按值域区间查表变色——命中「下限 ≤ 值 ≤ 上限」的"
+        #     "第一行就套用它的前景色(描边)/背景色(填充)，都不命中保持设计态颜色；"
+        #     "Bool 变量用 0/1 两段区间。")
+        # card.add_hint(
+        #     "读：外部按 tag 推值刷新画面显示，不改写设计数据。写：用户操作 widget 控件或"
+        #     "勾选 checkbox 图元时，把新值作为写请求发给外部（PLC / 数据源），由业务层写设备。")
+        # card.add_hint(
+        #     "只有控件文本 / 控件数值 / 勾选状态三种属性能打开「读写 / 只写」——它们是运行态"
+        #     "用户能产生新值的入口；其余属性恒为只读。未填 tag 前值类型 / 方向 / 区间表置灰。")
+        # card.add_hint(
+        #     "按钮（pushbutton）额外有「按下时 / 释放时 / 单击时」三行：只接受 Bool 变量，"
+        #     "方向固定只写；动作可选置位(True) / 复位(False) / 翻转，运行态按事件写变量。")
+        # card.add_hint(
+        #     "X / Y 偏移：绑数值变量，运行态把图元中心移到「设计态初始中心 + 偏移」，"
+        #     "偏移是场景坐标增量；只改实时变换，不改写设计数据。")
         return page
 
     # ------------------------------------------------------------------
@@ -1104,6 +1326,75 @@ class PropertyPanel(QWidget):
     # 类型特有页
     # ------------------------------------------------------------------
     def _page_specific(self, it):
+        if it.TYPE == "table":
+            page = PropertyPage()
+            card = self._card(page, "设置")
+            rec = it.page_record()
+            rows_box = make_int(int(rec.get("table_rows", 6) or 6), 1, 200, 1,
+                                tooltip="表格行数；格子从图元矩形顶边往下均分")
+            cols_box = make_int(int(rec.get("table_cols", 8) or 8), 1, 200, 1,
+                                tooltip="表格列数；格子从图元矩形左边往右均分")
+            rows_box.setObjectName("propTableRows")
+            cols_box.setObjectName("propTableCols")
+            rows_box.valueChanged.connect(
+                lambda v: self._commit(lambda: it.set_page_field("table_rows", int(v))))
+            cols_box.valueChanged.connect(
+                lambda v: self._commit(lambda: it.set_page_field("table_cols", int(v))))
+
+            spacing = QComboBox()
+            spacing.setObjectName("propTableSpacing")
+            spacing.addItem("均等", "equal")
+            spacing.addItem("自定义", "custom")
+            cur_mode = str(rec.get("table_spacing", "equal") or "equal")
+            spacing.setCurrentIndex(spacing.findData(
+                cur_mode if cur_mode in ("equal", "custom") else "equal"))
+            # 自定义的行列权重输入：逗号分隔的正数，绘制时按比例归一化
+            col_w = make_line(
+                ", ".join(str(x) for x in (rec.get("table_col_weights") or [])),
+                tooltip="每列宽度权重，逗号分隔；留空表示等分")
+            row_w = make_line(
+                ", ".join(str(x) for x in (rec.get("table_row_weights") or [])),
+                tooltip="每行高度权重，逗号分隔；留空表示等分")
+            col_w.setObjectName("propTableColWeights")
+            row_w.setObjectName("propTableRowWeights")
+
+            def _on_spacing():
+                mode = str(spacing.currentData() or "equal")
+                self._commit(lambda: it.set_page_field("table_spacing", mode))
+                QTimer.singleShot(0, lambda: self.update_for_selected(it))
+
+            spacing.currentIndexChanged.connect(lambda _i: _on_spacing())
+
+            def _commit_weights(key, edit):
+                raw = [s.strip() for s in edit.text().replace("，", ",").split(",")
+                       if s.strip()]
+                vals = []
+                for s in raw:
+                    try:
+                        v = float(s)
+                    except ValueError:
+                        v = 0.0
+                    vals.append(v if v > 0 else 1.0)
+                self._commit(lambda: it.set_page_field(key, vals))
+
+            col_w.editingFinished.connect(
+                lambda e=col_w: _commit_weights("table_col_weights", e))
+            row_w.editingFinished.connect(
+                lambda e=row_w: _commit_weights("table_row_weights", e))
+
+            card.add_row(("行数", rows_box), ("列数", cols_box))
+            card.add_row(("间距", spacing))
+            if cur_mode == "custom":
+                card.add_row(("列宽权重", col_w))
+                card.add_row(("行高权重", row_w))
+                card.add_hint(
+                    "权重填逗号分隔的正数（如 1, 2, 1），绘制时按比例归一化；"
+                    "留空或个数不符时该方向退回等分。")
+            card.add_hint(
+                "表格是静态网格底图：格子只画在矩形内，随图元整体缩放/旋转/移动，"
+                "不单独参与命中或编辑；边框与填充色在「外观」页改。")
+            return "table", "表格", page
+
         if it.TYPE == "text":
             page = PropertyPage()
             card = self._card(page, "文本内容")
@@ -1175,16 +1466,42 @@ class PropertyPanel(QWidget):
             )
             card.add_row(("控件类型", combo))
 
-            edit = make_textarea(
-                str(rec.get("widgetText", WIDGET_DEFAULTS["widgetText"]) or ""),
-                placeholder="显示在控件上的文本 / 选项 / 数值范围…",
-                min_height=72,
-            )
-            edit.textChanged.connect(
-                lambda: self._commit(
-                    lambda: it.set_page_field("widgetText", edit.toPlainText()))
-            )
-            card.add_widget(edit)
+            widget_text = str(rec.get(
+                "widgetText", WIDGET_DEFAULTS["widgetText"]) or "")
+            if cur == "combobox":
+                # 下拉框：用可视化列表逐项增删改，写回同一份 widgetText
+                options_editor = ComboOptionsEditor(widget_text)
+                options_editor.setObjectName("widgetComboOptions")
+                options_editor.optionsChanged.connect(
+                    lambda text: self._commit(
+                        lambda: it.set_page_field("widgetText", text))
+                )
+                card.add_widget(options_editor)
+            elif cur == "spinbox":
+                # 数值输入：原始 key=value 文本 + 可视化「数值格式」卡片，
+                # 两者共享同一份 widgetText（见 _add_spin_format_card）。
+                edit = make_textarea(
+                    widget_text,
+                    placeholder="每行 key=value：min= / max= / value= …",
+                    min_height=72,
+                )
+                edit.textChanged.connect(
+                    lambda: self._commit(
+                        lambda: it.set_page_field("widgetText", edit.toPlainText()))
+                )
+                card.add_widget(edit)
+                self._add_spin_format_card(it, page, edit)
+            else:
+                edit = make_textarea(
+                    widget_text,
+                    placeholder="显示在控件上的文本 / 选项 / 数值范围…",
+                    min_height=72,
+                )
+                edit.textChanged.connect(
+                    lambda: self._commit(
+                        lambda: it.set_page_field("widgetText", edit.toPlainText()))
+                )
+                card.add_widget(edit)
 
             fs = make_int(
                 int(float(rec.get("widgetFontSize",
@@ -1214,11 +1531,15 @@ class PropertyPanel(QWidget):
                 "textedit": "只读多行文本，可滚动、选中、复制。",
                 "lineedit": "单行输入框，文本即初始内容。",
                 "checkbox": "文本是勾选框标题，留空显示「选项」。",
-                "combobox": "每行一个下拉选项，空白行忽略；留空显示「选项 1」。",
+                "combobox": "用上方列表逐项增删改：双击选项改文字，＋ 新增 / － 删除 / "
+                            "↑↓ 调整顺序；选项仍按行保存在 widgetText，留空显示「选项 1」。",
                 "pushbutton": "文本是按钮标题，留空显示「按钮」。",
                 "label": "文本是标签文字，留空显示「标签」。",
                 "spinbox": "每行一个 key=value：min= / max= / value=；"
-                           "缺省 0 / 99 / min，超出范围自动收敛。",
+                           "缺省 0 / 99 / min，超出范围自动收敛。"
+                           "「数值格式」卡片的格式类型 / 小数位 / 字符域长度 / 自动补零"
+                           "也是 widgetText 的 key=value 行（notation / decimals / width / "
+                           "zeropad），缺省不写键，与原始文本框双向同步。",
                 "progressbar": "每行一个 key=value：min= / max= / value= / "
                                "orientation=horizontal|vertical；"
                                "缺省 0 / 100 / 中值 / 横向。",
@@ -1271,6 +1592,93 @@ class PropertyPanel(QWidget):
             return "vertices", "顶点", page
         return None
 
+    def _add_spin_format_card(self, it, page: PropertyPage, textarea) -> None:
+        """spinbox「数值格式」卡片：格式类型 / 小数位 / 字符域长度 / 自动补零。
+
+        四项都是 ``widgetText`` 的 key=value 行，与上方原始文本框双向同步：
+        改卡片 → ``set_spin_format`` 增量写回并刷新文本框；改文本框 → 刷新卡片
+        各控件回显。缺省值由 ``set_spin_format`` 删行，不补键。所有编辑走
+        ``_commit``（一个撤销点、一次细粒度广播），只写 ``_page``、不碰几何。
+        """
+        card = self._card(page, "数值格式")
+
+        def current_text() -> str:
+            return str(it.page_record().get(
+                "widgetText", WIDGET_DEFAULTS["widgetText"]) or "")
+
+        fmt = widget_spin_format(current_text())
+
+        notation = QComboBox()
+        notation.setObjectName("spinNotation")
+        for key in SPIN_NOTATION_KEYS:
+            notation.addItem(SPIN_NOTATION_LABELS[key], key)
+        notation.setCurrentIndex(notation.findData(fmt.notation))
+
+        decimals = make_int(fmt.decimals, 0, 6, 1, tooltip="小数点后位数（0 = 整数）")
+        decimals.setObjectName("spinDecimals")
+        width = make_int(fmt.width, 0, 40, 1, tooltip="显示最小宽度，0 = 不限制")
+        width.setObjectName("spinWidth")
+        zeropad = make_check("自动补零", fmt.zeropad,
+                             tooltip="宽度不足时左侧补 0（否则补空格）")
+        zeropad.setObjectName("spinZeroPad")
+        cap_label = make_value_label("")
+        cap_label.setObjectName("spinCapacity")
+
+        card.add_row(("格式类型", notation), ("小数位", decimals))
+        card.add_row(("字符域长度", width), ("补零", zeropad))
+        card.add_row(("有效范围", cap_label))
+        card.add_hint("格式类型 / 小数位 / 字符域长度 / 自动补零写在 widgetText 的 "
+                      "notation / decimals / width / zeropad 行，缺省不写键；"
+                      "设了字符域长度后上下限由长度与小数位对称推导（含负号，可输负数），"
+                      "手写 min/max 时取较保守的一侧。")
+
+        widgets = (notation, decimals, width, zeropad)
+
+        def refresh_from_text(text: str) -> None:
+            f = widget_spin_format(text)
+            for w in widgets:
+                w.blockSignals(True)
+            try:
+                notation.setCurrentIndex(notation.findData(f.notation))
+                decimals.setValue(f.decimals)
+                width.setValue(f.width)
+                zeropad.setChecked(f.zeropad)
+            finally:
+                for w in widgets:
+                    w.blockSignals(False)
+            rng = f"{f.minimum:g} ~ {f.maximum:g}"
+            if f.capacity_maximum is None:
+                cap_label.setText(f"{rng}（沿用 max）")
+            elif f.maximum < f.capacity_maximum:
+                cap = f"{f.capacity_maximum:.{f.decimals}f}"
+                cap_label.setText(f"{rng}（手写上限，字符域容量 {cap}）")
+            else:
+                cap_label.setText(f"{rng}（按字符域对称推导）")
+
+        def write(key: str, value) -> None:
+            new_text = set_spin_format(current_text(), **{key: value})
+            textarea.blockSignals(True)
+            try:
+                textarea.setPlainText(new_text)
+            finally:
+                textarea.blockSignals(False)
+            self._commit(lambda: it.set_page_field("widgetText", new_text))
+            # 上面为同步文本框 block 了 textChanged，这里显式刷新只读上限标签
+            refresh_from_text(new_text)
+
+        notation.currentIndexChanged.connect(
+            lambda _i: write("notation", str(notation.currentData())))
+        decimals.valueChanged.connect(
+            lambda v: write("decimals", int(v)))
+        width.valueChanged.connect(
+            lambda v: write("width", int(v)))
+        zeropad.toggled.connect(
+            lambda v: write("zeropad", "1" if v else "0"))
+        # 文本框手改 → 卡片回显（文本框自身已在控件页连过 _commit）
+        textarea.textChanged.connect(
+            lambda: refresh_from_text(textarea.toPlainText()))
+        refresh_from_text(current_text())
+
     def _pick_image(self, it, path_edit) -> None:
         file_name, _ = QFileDialog.getOpenFileName(
             self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.svg)"
@@ -1309,7 +1717,295 @@ class PropertyPanel(QWidget):
         self.scene.notify_edit(None)
         self.itemEdited.emit(None)
 
-    def _build_multi(self, items) -> None:
+    # ------------------------------------------------------------------
+    # 多选：共同属性批量编辑
+    # ------------------------------------------------------------------
+    #: 字段取值不一致时的标签后缀（与「多值」占位下拉一起提示用户）
+    MULTI_MIXED_MARK = "＊"
+    _MULTI_MIXED_TEXT = "（多值 · 选择以统一）"
+
+    @staticmethod
+    def _multi_uniform(items, getter):
+        """返回 ``(是否全部一致, 代表值)``；代表值取首项，供控件回显。"""
+        if not items:
+            return True, None
+        first = getter(items[0])
+        for it in items[1:]:
+            if getter(it) != first:
+                return False, first
+        return True, first
+
+    def _multi_commit(self, items, apply) -> None:
+        """把一次编辑写到全部选中图元：一个撤销点、一次细粒度广播。
+
+        走 ``notify_edit(None, ids=...)`` 而不是逐项发信号，撤销栈只记一条；
+        与单选 ``_commit`` 一样直写 ``_page``，不碰几何 / 不产生额外字段。
+        """
+        if self._updating or not items:
+            return
+        changed: list[int] = []
+        for it in items:
+            if not hasattr(it, "set_page_field"):
+                continue
+            apply(it)
+            changed.append(it.item_id)
+        if changed and self.scene is not None:
+            self.scene.notify_edit(None, ids=changed)
+        self.itemEdited.emit(self._target)
+
+    @staticmethod
+    def _mixed_tip(extra: str = "") -> str:
+        text = ("标 ＊ 的字段在打开面板时取值不一致；输入新值会统一写入所有"
+                "选中图元，标记在下次切换选中后刷新。")
+        return text + (" " + extra if extra else "")
+
+    def _mlabel(self, name: str, mixed: bool) -> str:
+        return name + (self.MULTI_MIXED_MARK if mixed else "")
+
+    def _multi_caption(self, card, mixed_names: list[str]) -> None:
+        if mixed_names:
+            card.set_badge(f"{len(mixed_names)} 项多值")
+            card.add_hint(self._mixed_tip())
+
+    def _multi_num(self, items, getter, setter, *, minimum, maximum,
+                   step=1, decimals=0, tooltip=""):
+        """数值字段：整数 / 浮点 spinbox，多值时保留首项值并标 ＊。"""
+        uniform, raw = self._multi_uniform(items, getter)
+        mixed = not uniform
+        value = float(raw) if raw is not None else 0.0
+        if decimals:
+            widget = make_double(value, minimum, maximum, step, decimals,
+                                 tooltip=tooltip)
+            cast = float
+        else:
+            widget = make_int(int(value), int(minimum), int(maximum), int(step),
+                              tooltip=tooltip)
+            cast = int
+        widget.valueChanged.connect(
+            lambda v, s=setter, c=cast: self._multi_commit(
+                items, lambda it: s(it, c(v))))
+        if mixed:
+            widget.setToolTip(self._mixed_tip(tooltip))
+        return widget, mixed
+
+    def _multi_color(self, items, key: str, default: str):
+        uniform, raw = self._multi_uniform(
+            items, lambda it: it.style_value(key, default))
+        mixed = not uniform
+        widget = ColorField(parse_color(str(raw if raw is not None else default)))
+        widget.colorChanged.connect(
+            lambda c, k=key: self._multi_commit(
+                items, lambda it: it.set_style_value(k, color_str(c))))
+        if mixed:
+            widget.setToolTip(self._mixed_tip())
+        return widget, mixed
+
+    @staticmethod
+    def _is_checked_state(state) -> bool:
+        """``stateChanged`` 的载荷可能是 int 或 Qt.CheckState，统一判定。"""
+        return getattr(state, "value", state) == 2
+
+    def _multi_bool(self, items, getter, setter):
+        """三态复选框：多值时半选，点一下统一写入 True / False。"""
+        uniform, raw = self._multi_uniform(items, getter)
+        mixed = not uniform
+        widget = make_check("", bool(raw))
+        widget.setTristate(True)
+        # PySide6 的 setCheckState 只收 Qt.CheckState 枚举，传 int 会 TypeError
+        widget.setCheckState(
+            Qt.CheckState.PartiallyChecked if mixed else
+            (Qt.CheckState.Checked if raw else Qt.CheckState.Unchecked))
+        widget.stateChanged.connect(
+            lambda state, s=setter: self._multi_commit(
+                items, lambda it: s(it, self._is_checked_state(state))))
+        if mixed:
+            widget.setToolTip(self._mixed_tip())
+        return widget, mixed
+
+    def _multi_combo(self, items, key: str, choices, normalize, *,
+                     object_name: str = ""):
+        """枚举下拉：多值时把「（多值 · 选择以统一）」插到首项并选中。"""
+        uniform, raw = self._multi_uniform(
+            items, lambda it: normalize(it.style_value(key)))
+        mixed = not uniform
+        combo = QComboBox()
+        if object_name:
+            combo.setObjectName(object_name)
+        for data, label in choices:
+            combo.addItem(label, data)
+        if mixed:
+            combo.insertItem(0, self._MULTI_MIXED_TEXT, None)
+            combo.setCurrentIndex(0)
+        else:
+            idx = combo.findData(raw)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+        def on_changed(_index) -> None:
+            if self._updating:
+                return
+            data = combo.currentData()
+            if data is None:            # 占位项本身不提交
+                return
+            self._multi_commit(items, lambda it: it.set_style_value(key, data))
+            if combo.count() and combo.itemData(0) is None:
+                combo.blockSignals(True)
+                combo.removeItem(0)
+                combo.blockSignals(False)
+
+        combo.currentIndexChanged.connect(on_changed)
+        if mixed:
+            combo.setToolTip(self._mixed_tip())
+        return combo, mixed
+
+    def _multi_font_family(self, items):
+        """文本字体族：复用单选页的下拉构建（字体预览 / 剔除 GDI 位图字体）。"""
+        uniform, raw = self._multi_uniform(
+            items, lambda it: normalize_font_family(
+                it.style_value("font_family", FONT_FAMILY_DEFAULT)))
+        mixed = not uniform
+        combo = self._make_family_combo(
+            str(raw or FONT_FAMILY_DEFAULT), allow_default=False)
+        combo.setObjectName("multiFontFamily")
+        if mixed:
+            combo.insertItem(0, self._MULTI_MIXED_TEXT, None)
+            combo.setCurrentIndex(0)
+        else:
+            idx = combo.findData(raw)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+        def on_changed(_index) -> None:
+            if self._updating:
+                return
+            family = combo.currentData()
+            if family is None:
+                return
+            value = normalize_font_family(str(family))
+            self._multi_commit(
+                items, lambda it: it.set_style_value("font_family", value))
+            if combo.itemData(0) is None:
+                combo.blockSignals(True)
+                combo.removeItem(0)
+                combo.blockSignals(False)
+
+        combo.currentIndexChanged.connect(on_changed)
+        if mixed:
+            combo.setToolTip(self._mixed_tip())
+        return combo, mixed
+
+    def _page_multi_common(self, items) -> PropertyPage:
+        """所有选中图元共有的可编辑属性；逐字段检测多值并统一写入。"""
+        page = PropertyPage()
+
+        def row(card, name, mixed, widget, bucket):
+            if mixed:
+                bucket.append(name)
+            card.add_row((self._mlabel(name, mixed), widget))
+
+        # --- 显示与层级 -------------------------------------------------
+        state = self._card(page, "显示与层级")
+        bucket: list[str] = []
+        vis, m = self._multi_bool(items, lambda it: it.get_visibility(),
+                                  lambda it, v: it.set_visibility(v))
+        lock, ml = self._multi_bool(items, lambda it: it.is_locked(),
+                                    lambda it, v: it.set_locked(v))
+        vis.setObjectName("multiVisible")
+        lock.setObjectName("multiLocked")
+        state.add_row((self._mlabel("显示", m), vis),
+                      (self._mlabel("锁定", ml), lock))
+        if m:
+            bucket.append("显示")
+        if ml:
+            bucket.append("锁定")
+        zbox, mz = self._multi_num(
+            items, lambda it: float(it.zValue()),
+            lambda it, v: it.set_page_field("zValue", float(v)),
+            minimum=-100000, maximum=100000, step=1, tooltip="层级；数值越大越靠前")
+        zbox.setObjectName("multiZ")
+        row(state, "层级 Z", mz, zbox, bucket)
+        self._multi_caption(state, bucket)
+
+        # --- 描边与填充 -------------------------------------------------
+        appearance = self._card(page, "描边与填充")
+        bucket = []
+        stroke, m = self._multi_color(items, "stroke", "#000000")
+        width, mw = self._multi_num(
+            items, lambda it: int(float(it.style_value("strokeWidth", 2))),
+            lambda it, v: it.set_style_value("strokeWidth", int(v)),
+            minimum=0, maximum=64, step=1, tooltip="描边宽度，0 表示不描边")
+        stroke.setObjectName("multiStroke")
+        width.setObjectName("multiStrokeWidth")
+        appearance.add_row((self._mlabel("描边色", m), stroke),
+                           (self._mlabel("线宽", mw), width))
+        if m:
+            bucket.append("描边色")
+        if mw:
+            bucket.append("线宽")
+        fill_color, mc = self._multi_color(items, "fill_color", "#ffffff")
+        fill, mf = self._multi_bool(
+            items, lambda it: bool(it.style_value("fill", False)),
+            lambda it, v: it.set_style_value("fill", bool(v)))
+        fill_color.setObjectName("multiFillColor")
+        fill.setObjectName("multiFill")
+        appearance.add_row((self._mlabel("填充色", mc), fill_color),
+                           (self._mlabel("填充", mf), fill))
+        if mc:
+            bucket.append("填充色")
+        if mf:
+            bucket.append("填充")
+        fill_style, mfs = self._multi_combo(
+            items, "fill_style",
+            [(key, BRUSH_STYLE_LABELS[key]) for key in BRUSH_STYLE_KEYS],
+            normalize_brush_style, object_name="multiFillStyle")
+        opacity, mo = self._multi_num(
+            items, lambda it: int(it.style_value("opacity", 255)),
+            lambda it, v: it.set_style_value("opacity", int(v)),
+            minimum=0, maximum=255, step=1, tooltip="0 全透明，255 完全不透明")
+        opacity.setObjectName("multiOpacity")
+        appearance.add_row((self._mlabel("填充样式", mfs), fill_style),
+                           (self._mlabel("不透明度", mo), opacity))
+        if mfs:
+            bucket.append("填充样式")
+        if mo:
+            bucket.append("不透明度")
+        # 圆角只给支持圆角的图元类型显示（与单选「外观」页同一口径）
+        rounded = ("rect", "circle", "text", "image", "checkbox", "widget")
+        if items and all(it.TYPE in rounded for it in items):
+            radius, mr = self._multi_num(
+                items, lambda it: int(float(it.style_value("cornerRadius", 0))),
+                lambda it, v: it.set_style_value("cornerRadius", float(v)),
+                minimum=0, maximum=9999, step=1, tooltip="圆角半径（场景单位）")
+            row(appearance, "圆角", mr, radius, bucket)
+        appearance.add_hint("未编辑的字段保持原值；一次改动写入全部选中图元，"
+                            "page JSON 里已有的其它字段不会被重排。")
+        self._multi_caption(appearance, bucket)
+
+        # --- 全为文本图元时才给字体 / 字号 / 对齐 ------------------------
+        if items and all(it.TYPE == "text" for it in items):
+            text = self._card(page, "文本")
+            bucket = []
+            family, mf = self._multi_font_family(items)
+            size, ms = self._multi_num(
+                items, lambda it: int(float(it.style_value("font_size", 10))),
+                lambda it, v: it.set_style_value("font_size", int(v)),
+                minimum=4, maximum=200, step=1, tooltip="字体大小（pt）")
+            size.setObjectName("multiFontSize")
+            text.add_row((self._mlabel("字体", mf), family),
+                         (self._mlabel("字号", ms), size))
+            if mf:
+                bucket.append("字体")
+            if ms:
+                bucket.append("字号")
+            align, ma = self._multi_combo(
+                items, "text_align",
+                [(key, TEXT_ALIGN_LABELS[key]) for key in TEXT_ALIGN_KEYS],
+                normalize_text_align, object_name="multiTextAlign")
+            row(text, "对齐", ma, align, bucket)
+            text.add_hint("批量改字体 / 字号后，每个文本图元会各自按自己的文字"
+                          "重算边框背景，中心与旋转支点保持不动。")
+            self._multi_caption(text, bucket)
+        return page
+
+    def _page_multi_summary(self, items) -> PropertyPage:
         page = PropertyPage()
         card = self._card(page, "选择概要")
         actual = [it for it in items if hasattr(it, "TYPE")]
@@ -1324,6 +2020,14 @@ class PropertyPanel(QWidget):
         if actual:
             zs = [it.zValue() for it in actual]
             card.add_row(("Z 范围", make_value_label(f"{min(zs):g} ~ {max(zs):g}")))
-        card.add_hint("多选状态只做汇总；要看或编辑具体某个图元，请单独点选它"
-                      "或在图层树里定位。")
-        self._add_page("multi", "选择概要", page)
+        card.add_hint("「共同属性」页可一次修改所有选中图元的共有属性；"
+                      "要看或编辑具体某个图元，请单独点选它或在图层树里定位。")
+        self._add_page("multi_summary", "选择概要", page)
+        return page
+
+    def _build_multi(self, items) -> None:
+        actual = [it for it in items if hasattr(it, "TYPE")]
+        # 「共同属性」固定在第一页：默认打开即可批量编辑。对象名沿用 "multi"，
+        # 既有门禁 stack.widget(0).objectName() == "multi" 因此不受影响。
+        self._add_page("multi", "共同属性", self._page_multi_common(actual))
+        self._page_multi_summary(items)

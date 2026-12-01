@@ -775,10 +775,28 @@ class OpcUaManager(QObject):
 
     def write(self, key: str, value: Any, timeout: float | None = None) -> bool:
         """写一个节点，按节点 DataType 自动收敛 Variant 类型。"""
+        self._last_error = ""
         try:
             return bool(self._run(self._write_async(key, value), timeout))
         except Exception as exc:  # noqa: BLE001
-            self._emit(self.node_error, key, f"写入失败: {exc}")
+            self._last_error = f"{type(exc).__name__}: {exc or '（无消息）'}"
+            self._emit(self.node_error, key, f"写入失败: {self._last_error}")
+            return False
+
+    def write_node(self, node_id: str, value: Any,
+                   timeout: float | None = None) -> bool:
+        """按 NodeId 字符串直接写，不走订阅 key 映射。
+
+        结构体成员（如 ``...asManualServo[1].stop``）在绑定里是派生 tag，
+        并不总在订阅清单里；把它当成业务 key 会让 asyncua 把整条路径当
+        NodeId 解析并报 ``not enough values to unpack``。这里显式给 NodeId。
+        """
+        self._last_error = ""
+        try:
+            return bool(self._run(self._write_node_async(node_id, value), timeout))
+        except Exception as exc:  # noqa: BLE001
+            self._last_error = f"{type(exc).__name__}: {exc or '（无消息）'}"
+            self._emit(self.node_error, node_id, f"写入失败: {self._last_error}")
             return False
 
     def node_type(self, node_id: str, timeout: float = 5.0) -> str:
@@ -837,14 +855,25 @@ class OpcUaManager(QObject):
 
     async def _write_async(self, key: str, value: Any) -> bool:
         node = self._node_for_key(key)
+        await self._write_value_async(node, value, key)
+        return True
+
+    async def _write_node_async(self, node_id: str, value: Any) -> bool:
+        node = self._node_of(node_id)
+        await self._write_value_async(node, value, None)
+        return True
+
+    async def _write_value_async(self, node, value: Any,
+                                 cache_key: str | None) -> None:
+        """按节点实际 DataType 收敛值；``cache_key`` 为 None 时不写类型缓存。"""
         with self._lock:
-            vtype = self._vtypes.get(key)
+            vtype = self._vtypes.get(cache_key) if cache_key else None
         if vtype is None:
             vtype = await node.read_data_type_as_variant_type()
-            with self._lock:
-                self._vtypes[key] = vtype
+            if cache_key:
+                with self._lock:
+                    self._vtypes[cache_key] = vtype
         await node.write_value(_coerce(value, vtype), vtype)
-        return True
 
     # ------------------------------------------------------------------
     # 内部工具
