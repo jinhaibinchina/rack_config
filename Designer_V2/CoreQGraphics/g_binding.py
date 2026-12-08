@@ -23,6 +23,11 @@
 * **类型约束**：每个可绑定属性声明兼容的变量数据类型
   （:data:`COMPATIBLE_TYPES`），属性面板的变量下拉只列出兼容类型的变量；
   手填 tag 仍放行（外部 tag 约定自由），运行态按 apply 兜底转换。
+* **数值缩放**：``offsetX`` / ``offsetY`` 的绑定条目可带
+  ``"scale": {"gain": 1.0, "bias": 0.0}``，运行态按
+  ``偏移 = 变量值 × 增益 + 偏移量`` 换算后才落到场景坐标（工程量 mm → 像素
+  这类线性换算）。缺省增益 1 / 偏移量 0 即恒等，此时**不写这个键**，
+  存量记录保持零改动。
 * **外观变化（颜色动画）**：``appearance`` 绑定不吃外部推的颜色值，而是
   图元自带「值域 → 前景色(描边) / 背景色(填充)」区间表（存量在绑定条目的
   ``ranges`` 里，对齐组态软件的「外观变化」动画）。运行态每推一个数值，
@@ -148,13 +153,60 @@ def bindables_for(type_name: str) -> list[BindableProperty]:
             if p.types is None or type_name in p.types]
 
 
+#: 位置偏移可做线性换算的字段（偏移 = 变量值 × 增益 + 偏移量）。
+SCALE_FIELDS: tuple[str, ...] = ("offsetX", "offsetY")
+
+#: 缩放缺省值：增益 1 / 偏移量 0 = 恒等换算（不写进 page，存量记录零改动）。
+DEFAULT_SCALE: dict[str, float] = {"gain": 1.0, "bias": 0.0}
+
+
+def normalize_scale(raw: Any) -> dict[str, float] | None:
+    """把 ``{"gain", "bias"}`` 规范成浮点字典；完全非法返回 ``None``。
+
+    缺项按缺省补（增益 1 / 偏移量 0），能转数值的项才收；增益为 0 会让
+    映射退化成常量，但那是用户的显式选择，这里不拦。
+    """
+    if not isinstance(raw, dict):
+        return None
+    out = dict(DEFAULT_SCALE)
+    seen = False
+    for key in ("gain", "bias"):
+        if key not in raw:
+            continue
+        try:
+            out[key] = float(raw.get(key))
+        except (TypeError, ValueError):
+            continue
+        seen = True
+    return out if seen else None
+
+
+def is_identity_scale(scale: Any) -> bool:
+    """缩放是否恒等（增益 1 / 偏移量 0）；恒等不写进 page。"""
+    norm = normalize_scale(scale)
+    if norm is None:
+        return True
+    return abs(norm["gain"] - 1.0) < 1e-12 and abs(norm["bias"]) < 1e-12
+
+
+def scaled_value(value: Any, scale: Any) -> float:
+    """``变量值 × 增益 + 偏移量``；非法入参按 0 / 恒等兜底。"""
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        num = 0.0
+    norm = normalize_scale(scale) or dict(DEFAULT_SCALE)
+    return num * norm["gain"] + norm["bias"]
+
+
 def normalize_binding(entry: Any, default_apply: str = "text") -> dict:
     """把一条绑定规格规范成 ``{"tag", "apply", "mode"}``（+ 可选 ``ranges`` / ``action``）。
 
     ``mode`` 缺省 ``"r"``（只读），因此存量页面里没有这个键的绑定行为不变。
     ``appearance`` 绑定的 ``ranges`` 列表原样规范化后透传；按钮事件的
-    ``action``（set/reset/toggle）仅在显式给出时保留。其余绑定不带这些键，
-    保持存量记录逐字段 round-trip。
+    ``action``（set/reset/toggle）仅在显式给出时保留。位置偏移的 ``scale``
+    （增益 / 偏移量）同样只在记录里本来就有且能解析时透传。其余绑定不带这些
+    键，保持存量记录逐字段 round-trip。
     """
     if isinstance(entry, str):
         return {"tag": entry, "apply": default_apply, "mode": DEFAULT_MODE}
@@ -169,11 +221,37 @@ def normalize_binding(entry: Any, default_apply: str = "text") -> dict:
         out: dict = {"tag": tag, "apply": apply, "mode": mode}
         if "ranges" in entry:
             out["ranges"] = normalize_ranges(entry.get("ranges"))
+        scale = normalize_scale(entry.get("scale"))
+        if scale is not None:
+            out["scale"] = scale
         action = str(entry.get("action") or "").strip().lower()
         if action in ACTION_LABELS:
             out["action"] = action
         return out
     return {"tag": "", "apply": default_apply, "mode": DEFAULT_MODE}
+
+
+def control_binding_readonly(record: Any) -> bool:
+    """控件的值绑定是否全部为只读（设计态 / 运行态共用口径）。
+
+    ``widgetValue`` / ``widgetText`` 是真实控件能回写的两个字段：只要其中
+    有一条是 ``rw`` / ``w``，控件就保持可编辑；全部为 ``r`` 才算只读。
+    没有值绑定时返回 ``False``（存量行为：控件本来就可编辑）。
+    """
+    if not isinstance(record, dict):
+        return False
+    raw = record.get("bindings")
+    if not isinstance(raw, dict) or not raw:
+        return False
+    modes = []
+    for key in ("widgetValue", "widgetText"):
+        entry = raw.get(key)
+        if entry is None:
+            continue
+        modes.append(normalize_binding(entry, BY_KEY[key].apply)["mode"])
+    if not modes:
+        return False
+    return all(mode == "r" for mode in modes)
 
 
 #: 外观变化区间表的字段（值域 → 前景色=描边 / 背景色=填充）。

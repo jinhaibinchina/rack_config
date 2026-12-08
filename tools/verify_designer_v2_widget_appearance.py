@@ -177,6 +177,29 @@ def main() -> int:
     check("按钮四边立体着色", all(
         f"border-{side}-color:" in widget_style_sheet(record("pushbutton"))
         for side in ("top", "left", "bottom", "right")))
+    # 自定义 QSS 会顶掉系统按压效果，必须自带 :pressed 反馈
+    pb_ss = widget_style_sheet(record("pushbutton"))
+    from PySide6.QtGui import QColor as _QC
+    _pbg = _QC("#e8f1ff")
+    _exp_dark = _pbg.darker(145).name()
+    _exp_light = _pbg.lighter(145).name()
+    _exp_pressed = _pbg.darker(118).name()
+    _exp_hover = _pbg.lighter(108).name()
+    check("按钮带按压态规则", "QPushButton:pressed {" in pb_ss, pb_ss[-120:])
+    pressed_block = pb_ss.split("QPushButton:pressed {")[1].split("}")[0]
+    check("按压态立体边反转（上暗下亮）",
+          f"border-top-color: {_exp_dark}" in pressed_block
+          and f"border-bottom-color: {_exp_light}" in pressed_block)
+    check("按压态底色加深",
+          f"background-color: {_exp_pressed}" in pressed_block,
+          pressed_block)
+    check("按压态内容下移", "padding-top: 1px" in pressed_block)
+    check("悬停态微亮",
+          "QPushButton:hover {" in pb_ss
+          and f"background-color: {_exp_hover}" in pb_ss)
+    check("常态立体边未被按压态覆盖",
+          pb_ss.split("QPushButton {")[1].split("QPushButton")[0]
+          .count("border-top-color:") == 1)
 
     print("\n[4c] 勾选框打勾资源")
     cb_ss = widget_style_sheet(record("checkbox"))

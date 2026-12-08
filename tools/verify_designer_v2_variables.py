@@ -44,8 +44,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QDialogButtonBox, QPushButton, QTableWidget,
-    QTreeWidgetItem,
+    QApplication, QComboBox, QDialogButtonBox, QDoubleSpinBox, QPushButton,
+    QTableWidget, QTreeWidgetItem,
 )
 
 from Designer_V2.CoreQGraphics.g_binding import (  # noqa: E402
@@ -89,6 +89,26 @@ def _tree_items(tree) -> list:
     for i in range(tree.topLevelItemCount()):
         out.extend(_iter_items(tree.topLevelItem(i)))
     return out
+
+
+def open_binding_page(panel) -> None:
+    """切到「变量绑定」页再查控件。
+
+    属性面板的页是懒加载的（``_register_lazy_page``）：``update_for_selected``
+    之后只有当前页的控件在对象树里，不切页 ``findChild`` 一定拿到 None。
+    """
+    panel._select_page("bindings")
+
+
+def close_quietly(win) -> None:
+    """关窗时先清脏，避免「未保存的修改」确认框在离屏环境里卡死自动化。"""
+    scene = getattr(win, "scene", None)
+    if scene is not None:
+        for it in scene.all_items():
+            it.mark_clean()
+        if hasattr(scene, "_modified"):
+            scene._modified = False
+    win.close()
 
 
 def _var_rows(dock) -> list:
@@ -298,6 +318,7 @@ def main() -> int:
         panel = win3.property_panel
         text_item = win3.scene.create_item("text", (10.0, 20.0))
         panel.update_for_selected(text_item)
+        open_binding_page(panel)
         combo = panel.findChild(QComboBox, "bindTag_context")
         check("tag 下拉存在且可编辑",
               combo is not None and combo.isEditable(), repr(combo))
@@ -1312,11 +1333,13 @@ def main() -> int:
     panel_btn = win_btn.property_panel
     target_btn = win_btn.scene.all_items()[0]
     panel_btn.update_for_selected(target_btn)
+    open_binding_page(panel_btn)
     check("按钮属性页有事件行与动作下拉",
           panel_btn.findChild(QComboBox, "bindTag_pressed") is not None
           and panel_btn.findChild(QComboBox, "bindAction_clicked") is not None)
     target_btn.set_page_field("widgetType", "label")
     panel_btn.update_for_selected(target_btn)
+    open_binding_page(panel_btn)
     check("非按钮控件不显示事件行",
           panel_btn.findChild(QComboBox, "bindTag_pressed") is None)
 
@@ -1367,9 +1390,65 @@ def main() -> int:
     win_pos = DesignerWindow(pos_path)
     panel_pos = win_pos.property_panel
     panel_pos.update_for_selected(win_pos.scene.all_items()[0])
+    open_binding_page(panel_pos)
     check("属性面板有位置绑定行",
           panel_pos.findChild(QComboBox, "bindTag_offsetX") is not None
           and panel_pos.findChild(QComboBox, "bindTag_offsetY") is not None)
+    gain_x = panel_pos.findChild(QDoubleSpinBox, "bindScaleGainX")
+    bias_x = panel_pos.findChild(QDoubleSpinBox, "bindScaleBiasX")
+    check("属性面板有数值缩放行且缺省恒等",
+          gain_x is not None and bias_x is not None
+          and (gain_x.value(), bias_x.value()) == (1.0, 0.0),
+          f"gain={None if gain_x is None else gain_x.value()}")
+    close_quietly(win_pos)
+
+    # 数值缩放：偏移 = 变量值 × 增益 + 偏移量（工程量 → 场景像素的线性换算）
+    print("\n[16+] 图元位置偏移的数值缩放")
+    scaled_page = json.loads(json.dumps(pos_page))
+    scaled_page["items"][0]["bindings"]["offsetX"] = {
+        "tag": "pos.x", "apply": "number", "mode": "r",
+        "scale": {"gain": 2.0, "bias": 10.0},
+    }
+    scaled_path = os.path.join(tmp12, "position_scale.json")
+    with open(scaled_path, "w", encoding="utf-8") as f:
+        json.dump(scaled_page, f, ensure_ascii=False)
+    scaled_stage = RuntimeStage(page_path=scaled_path)
+    check("缩放场景装载", bool(scaled_stage.load())
+          and scaled_stage.page_binding_count() == 2)
+    scaled_item = scaled_stage.element_of("位置方块")
+    scaled_stage.tags.update_many({"pos.x": 50.0, "pos.y": -20.0})
+    scaled_stage.tags.flush_now()
+    app.processEvents()
+    scaled_live = scaled_item.item()
+    s_cx, s_cy = scaled_live.live_page_pose()[:2] if scaled_live else (0, 0)
+    # X: 100 + 50×2 + 10 = 210；Y 未配缩放，仍按原值 −20 → 180。
+    check("缩放换算后落到场景坐标",
+          (s_cx, s_cy) == (210.0, 180.0),
+          f"live=({s_cx}, {s_cy})")
+    check("缩放绑定不污染设计数据",
+          scaled_stage.scene.page_data() == scaled_page)
+    scaled_stage.release()
+
+    scaled_win = DesignerWindow(scaled_path)
+    scaled_panel = scaled_win.property_panel
+    scaled_target = scaled_win.scene.all_items()[0]
+    scaled_panel.update_for_selected(scaled_target)
+    open_binding_page(scaled_panel)
+    g_box = scaled_panel.findChild(QDoubleSpinBox, "bindScaleGainX")
+    b_box = scaled_panel.findChild(QDoubleSpinBox, "bindScaleBiasX")
+    check("缩放值回显到面板",
+          g_box is not None and b_box is not None
+          and (g_box.value(), b_box.value()) == (2.0, 10.0),
+          f"gain={None if g_box is None else g_box.value()}")
+    g_box.setValue(3.0)
+    check("面板改增益写进绑定",
+          (scaled_target.bindings().get("offsetX", {}).get("scale") or {})
+          .get("gain") == 3.0)
+    g_box.setValue(1.0)
+    b_box.setValue(0.0)
+    check("改回恒等即删掉 scale 键",
+          "scale" not in (scaled_target.bindings().get("offsetX") or {}))
+    close_quietly(scaled_win)
 
     # [17] 变量选择器：父变量类型不兼容时，兼容的结构体成员仍要可选。
     print("\n[17] 变量选择器结构体成员")
@@ -1439,6 +1518,19 @@ def main() -> int:
           str(idx_paths))
     picker_idx.close()
     picker_idx.deleteLater()
+
+    # 收尾：先把遗留窗口无损关掉再退出。离屏平台下 Qt 析构期若还有活动的
+    # DesignerWindow / 属性面板，会访问悬空控件直接崩（退出码 139）。
+    for win in QApplication.topLevelWidgets():
+        scene = getattr(win, "scene", None)
+        if scene is not None and hasattr(scene, "all_items"):
+            for it in scene.all_items():
+                it.mark_clean()
+            if hasattr(scene, "_modified"):
+                scene._modified = False
+        win.close()
+        win.deleteLater()
+    app.processEvents()
 
     print("\n" + ("FAILED: %d 项\n" % len(FAILURES) if FAILURES else "ALL PASS\n"))
     return 1 if FAILURES else 0

@@ -904,8 +904,19 @@ class _PointBasedItem(BaseItem):
             return
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         if center is None:
-            cx = (min(xs) + max(xs)) / 2.0
-            cy = (min(ys) + max(ys)) / 2.0
+            # 加载记录（各顶点类 __init__）必须认记录里的 center_pos。顶点是把
+            # 旋转烘焙进去的，而「绕自定义支点转出来的刚体中心」在转完后并不
+            # 等于新顶点的包围盒中心（不规则折线差得尤其多）。若在这里按 bbox
+            # 重找中心，复制 / 存盘重载后中心就会跳到 bbox 上，而 origin_pos
+            # 仍是刚体口径 —— 画布上的蓝色支点环相对图形整体偏一大截。
+            # set_page_vertices 的「新形状」路径总会显式传 center，不受影响。
+            rec_center = self._page.get("center_pos")
+            if isinstance(rec_center, dict) and "x" in rec_center and "y" in rec_center:
+                cx = float(rec_center["x"])
+                cy = float(rec_center["y"])
+            else:
+                cx = (min(xs) + max(xs)) / 2.0
+                cy = (min(ys) + max(ys)) / 2.0
         else:
             cx, cy = float(center[0]), float(center[1])
         scene_rect = QRectF(QPointF(min(xs), min(ys)), QPointF(max(xs), max(ys)))

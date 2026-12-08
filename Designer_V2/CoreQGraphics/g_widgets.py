@@ -38,9 +38,15 @@ from typing import NamedTuple
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QLabel, QLineEdit, QProgressBar,
-    QPushButton, QSlider, QSpinBox, QTextEdit, QWidget,
+    QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QLabel,
+    QLineEdit, QProgressBar, QPushButton, QSlider, QSpinBox, QTextEdit,
+    QWidget,
 )
+
+try:
+    from .g_binding import control_binding_readonly  # noqa: E402
+except ImportError:  # pragma: no cover - 脚本直跑时按顶层模块导入
+    from g_binding import control_binding_readonly  # noqa: E402
 
 # 前 7 项顺序与旧 Core ``WIDGET_CONTROL_TYPES`` 一致；后 2 项是 CoreQGraphics
 # 扩展（旧 Core 读到未知 widgetType 会安全退化成 QTextEdit，不会崩）。
@@ -484,8 +490,11 @@ def _arrow_resource(color: str, direction: str) -> str:
     return _icon_resource(color, direction)
 
 
-def widget_style_sheet(record: dict) -> str:
+def widget_style_sheet(record: dict, *, readonly: bool = False) -> str:
     """运行态控件样式：逐变体复刻 :func:`paint_variant` 的设计态外观。
+
+    ``readonly=True`` 时 combobox 连右侧下拉按钮 / 三角一起去掉（其余变体
+    的样式不受这个参数影响，read-only spinbox 靠 ``setButtonSymbols``）。
 
     旧实现只有裸属性 ``color / background-color / font-size``：QSS 里裸属性
     优先级低于控件类型的默认样式，于是运行态丢掉了设计态的彩色描边，
@@ -522,10 +531,20 @@ def widget_style_sheet(record: dict) -> str:
 
     if variant == "pushbutton":
         # 设计态按钮：上 / 左高亮，下 / 右阴影；QSS 四边独立着色可复刻。
+        # 自定义 QSS 会顶掉系统默认按压效果（按下 / 抬起完全一样），
+        # 必须自己补 :pressed——立体边反转（高亮 / 阴影互换）+ 底色加深
+        # + 内容下移 1px，反馈全部从 widgetBackground 派生，不加新字段。
+        hover_bg = QColor(bg).lighter(108).name()
+        pressed_bg = QColor(bg).darker(118).name()
         return (
             f"QPushButton {{ {base} border: 2px solid {fg};"
             f" border-top-color: {light}; border-left-color: {light};"
             f" border-bottom-color: {dark}; border-right-color: {dark}; }}"
+            f"QPushButton:hover {{ background-color: {hover_bg}; }}"
+            f"QPushButton:pressed {{ background-color: {pressed_bg};"
+            f" border-top-color: {dark}; border-left-color: {dark};"
+            f" border-bottom-color: {light}; border-right-color: {light};"
+            f" padding-top: 1px; padding-left: 1px; }}"
         )
 
     if variant == "checkbox":
@@ -541,6 +560,15 @@ def widget_style_sheet(record: dict) -> str:
         )
 
     if variant == "combobox":
+        if readonly:
+            # 绑定只读：右侧下拉区完全不出现，避免误导用户能展开选项。
+            return (
+                f"QComboBox {{ {base} {border} padding-left: 6px; }}"
+                "QComboBox::drop-down { width: 0px; border: none;"
+                " background: transparent; }"
+                "QComboBox::down-arrow { image: none; width: 0px; height: 0px;"
+                " border: none; }"
+            )
         down = _arrow_resource(fg, "down")
         arrow = (f"image: url({down}); width: 16px; height: 12px;"
                  if down else
@@ -659,6 +687,7 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
     """
     variant = widget_variant(record)
     text = widget_text(record)
+    readonly = control_binding_readonly(record)
 
     if variant == "lineedit":
         w: QWidget = QLineEdit(host) if host is not None else QLineEdit()
@@ -668,9 +697,14 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
         w.setText(text or DEFAULT_TITLES["checkbox"])
     elif variant == "combobox":
         w = QComboBox(host) if host is not None else QComboBox()
-
-        
         w.addItems(widget_options(text))
+        if readonly:
+            # 只读绑定：不可展开下拉，也不吃键盘焦点（鼠标由 WidgetHost
+            # 的 WA_TransparentForMouseEvents 挡住）；显示值仍可由变量刷新。
+            # 记住原焦点（QComboBox 默认含 WheelFocus），切回可写时精确还原。
+            w.setProperty("_v2_focus_policy", int(w.focusPolicy()))
+            w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     elif variant == "pushbutton":
         w = QPushButton(host) if host is not None else QPushButton()
@@ -693,6 +727,10 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
             mn, mx, value = widget_spin_config(text)
             w.setRange(mn, mx)
             w.setValue(value)
+        if readonly:
+            # 只读变量绑定：禁止输入，并去掉右侧微调箭头。
+            w.setReadOnly(True)
+            w.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
     elif variant == "progressbar":
         w = QProgressBar(host) if host is not None else QProgressBar()
         cfg = widget_range_config(text)
@@ -720,7 +758,7 @@ def create_control(record: dict, host: QWidget | None = None) -> QWidget:
     # （QComboBox 默认 114×22、QLineEdit 20 高），小尺寸图元会连位置一起偏。
     # 与旧 Core EmbeddedWidgetLayer 一致先松绑最小尺寸，尺寸完全由图元决定。
     w.setMinimumSize(1, 1)
-    w.setStyleSheet(widget_style_sheet(record))
+    w.setStyleSheet(widget_style_sheet(record, readonly=readonly))
     return w
 
 
@@ -911,6 +949,12 @@ def paint_variant(painter: QPainter, r: QRectF, record: dict) -> None:
             painter.setPen(QPen(fg, max(1.0, pen.widthF() * 0.7)))
             painter.drawLine(QPointF(zone.left() + 1, inner.top() + pad),
                              QPointF(zone.left() + 1, inner.bottom() - pad))
+        elif variant in ("spinbox", "combobox") \
+                and control_binding_readonly(record):
+            # 只读 spinbox / combobox：与运行态一致，不画右侧按钮区 / 箭头。
+            painter.setPen(pen)
+            painter.drawText(zone, Qt.AlignLeft | Qt.AlignVCenter
+                             | Qt.TextSingleLine, text)
         else:
             # combobox / spinbox：右侧按钮区 + 文本
             btn_w = min(max(12.0, r.height() * 0.9), r.width() * 0.28)

@@ -40,7 +40,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QPointF, Qt, Signal
 from PySide6.QtWidgets import (
-    QGraphicsItem, QGraphicsProxyWidget, QWidget,
+    QAbstractSpinBox, QComboBox, QGraphicsItem, QGraphicsProxyWidget, QWidget,
 )
 
 if __package__ in (None, ""):
@@ -469,6 +469,30 @@ class WidgetHost(QObject):
         widget = proxy.widget()
         if widget is None:
             return
-        # 只读只挡输入，不改外观（setEnabled(False) 会让整块控件变灰）
+        # 只读只挡输入，不改整体外观（setEnabled(False) 会让整块控件变灰）。
+        # spinbox / combobox 例外：绑定只读时连右侧箭头一起去掉，避免误导用户。
         for node in [widget, *widget.findChildren(QWidget)]:
             node.setAttribute(_TRANSPARENT_MOUSE, value)
+        if isinstance(widget, QAbstractSpinBox):
+            widget.setReadOnly(value)
+            widget.setButtonSymbols(
+                QAbstractSpinBox.ButtonSymbols.NoButtons if value
+                else QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+        elif isinstance(widget, QComboBox):
+            # 鼠标已透明，再掐掉键盘焦点；下拉箭头随 readonly 样式表隐藏 / 恢复。
+            # 原焦点（QComboBox 默认含 WheelFocus）记在控件上，切回时精确还原。
+            if value:
+                saved = widget.property("_v2_focus_policy")
+                if not isinstance(saved, int):
+                    widget.setProperty("_v2_focus_policy",
+                                       int(widget.focusPolicy()))
+                widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            else:
+                saved = widget.property("_v2_focus_policy")
+                if isinstance(saved, int):
+                    widget.setFocusPolicy(Qt.FocusPolicy(saved))
+            element = self.registry.find(int(iid))
+            it = element.item() if element is not None else None
+            rec = it.page_record() if it is not None else None
+            if isinstance(rec, dict) and widget_variant(rec) == "combobox":
+                widget.setStyleSheet(widget_style_sheet(rec, readonly=value))

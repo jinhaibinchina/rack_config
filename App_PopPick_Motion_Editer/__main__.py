@@ -16,7 +16,7 @@ if __name__ == "__main__" and not __package__:
         sys.path.insert(0, _PROJECT_ROOT)
         print(_PROJECT_ROOT)
     # from App_PopPick_Motion_Editer.robot_teach_pendant import main
-    from App_PopPick_Motion_Editer.robot3D_6axis import main
+    from App_PopPick_Motion_Editer.robot_teach_pendant import main
 
 else:
     from .robot_teach_pendant import main

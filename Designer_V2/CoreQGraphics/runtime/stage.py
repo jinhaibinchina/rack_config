@@ -56,7 +56,7 @@ from .widgets import (  # noqa: E402
 )
 from ..g_binding import (  # noqa: E402
     BY_KEY, DEFAULT_ACTION, EVENT_FIELDS, WRITABLE_FIELDS, coerce,
-    is_readable, is_writable,
+    control_binding_readonly, is_readable, is_writable,
 )
 from ..g_widgets import widget_variant  # noqa: E402
 
@@ -325,6 +325,8 @@ class RuntimeStage(QObject):
         # 由页面 bindings 字段派生的绑定，与业务手动 bind_* 分开记账：
         # reload() 只清这一批，不碰业务在构造时注册的绑定。
         self._page_bindings: list[StageBinding] = []
+        # 由绑定方向推导出来的控件只读图元（换页时逐个复位，不碰业务手动设置）
+        self._binding_readonly: set[int] = set()
         # 反向写记账：每条含 tag/apply/图元/控件与已连接的信号槽，换页/关窗时断开。
         self._write_links: list[dict] = []
 
@@ -475,6 +477,9 @@ class RuntimeStage(QObject):
     def _clear_page_bindings(self) -> None:
         """丢弃上一页由 bindings 字段派生的绑定（业务手动绑定不动）。"""
         self._clear_write_links()
+        for iid in self._binding_readonly:
+            self.widgets.set_readonly(iid, False)
+        self._binding_readonly.clear()
         for binding in self._page_bindings:
             binding.close()
             if binding in self._bindings:
@@ -512,6 +517,12 @@ class RuntimeStage(QObject):
             if not isinstance(raw, dict) or not raw:
                 continue
             iid = int(it.item_id)
+            # 数值 / 下拉控件：值绑定全为只读时，真实控件同步切只读并去掉箭头。
+            if (it.TYPE == "widget"
+                    and widget_variant(rec) in ("spinbox", "combobox")
+                    and control_binding_readonly(rec)):
+                self.widgets.set_readonly(iid, True)
+                self._binding_readonly.add(iid)
             for field, entry in raw.items():
                 field = str(field)
                 spec = BY_KEY.get(field)
@@ -526,6 +537,8 @@ class RuntimeStage(QObject):
                 mode = str((entry or {}).get("mode") or "r") \
                     if isinstance(entry, dict) else "r"
                 ranges = (entry or {}).get("ranges") \
+                    if isinstance(entry, dict) else None
+                scale = (entry or {}).get("scale") \
                     if isinstance(entry, dict) else None
                 norm = {"mode": mode}
 
@@ -547,8 +560,9 @@ class RuntimeStage(QObject):
                     else:
                         binding = self.bind_element(
                             tag, iid,
-                            apply=lambda el, v, f=field, a=apply, r=ranges:
-                            el.apply_binding(f, v, a, ranges=r))
+                            apply=lambda el, v, f=field, a=apply, r=ranges,
+                            s=scale:
+                            el.apply_binding(f, v, a, ranges=r, scale=s))
                     self._page_bindings.append(binding)
                     count += 1
 

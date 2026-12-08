@@ -17,10 +17,11 @@ import argparse
 import json
 import os
 import sys
+from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QDateTime, Qt, QTimer
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtCore import QDateTime, QEvent, Qt, QTimer
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QMainWindow, QPushButton, QSplitter, QTableWidget,
@@ -31,7 +32,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from Designer_V2.CoreQGraphics.runtime import RuntimeStage  # noqa: E402
+from App_PopPick_Motion_Editer.code_editor import CodeEditor  # noqa: E402
 
+from .editor_modbus import (  # noqa: E402
+    EditorModbusMonitor, ModbusEditorSimServer, free_port,
+)
 from .opcua_bridge import OpcUaTagBridge, coerce_for_type  # noqa: E402
 from .opcua_sim_server import DemoOpcUaServer  # noqa: E402
 from .scene_variables import (  # noqa: E402
@@ -41,6 +46,74 @@ from .scene_variables import (  # noqa: E402
 
 PAGE_PATH = str(DEFAULT_SCENE)
 _TAG_ROLE = Qt.ItemDataRole.UserRole
+
+# “程序监控”图元：用示教器的 CodeEditor 替换默认 QTextEdit。
+# editor 的在线监控只走 Modbus TCP（见 editor_modbus.py），不再用 OPC UA。
+PROGRAM_FILE = (Path(__file__).resolve().parent.parent / "res" / "App_PopPick"
+                / "PopPick_V2.0.2.robot")
+_DEMO_PROGRAM_LINES = [
+    "VAR i : INT = 0;",
+    "CONST HOME = 1;",
+    "MOVJ(P[HOME],V50,C50);",
+    "MOVL(P[2],V30,FINE);",
+    "DELAY(200);",
+    "SET_DO(1);",
+    "WAIT_DI(2,1000);",
+    "RESET_DO(1);",
+    "FOR i = 0 TO 3 DO",
+    "    MOVJ(P[3],V40,C25);",
+    "END_FOR;",
+    "IF V[0] == 1 THEN",
+    "    STOP;",
+    "END_IF;",
+]
+
+
+@lru_cache(maxsize=1)
+def _startup_program_text() -> str:
+    """启动时自动打开的机器人程序；读不到文件时退回内置示例。"""
+    try:
+        return PROGRAM_FILE.read_text(encoding="utf-8-sig").rstrip("\n")
+    except (OSError, UnicodeDecodeError):
+        return "\n".join(_DEMO_PROGRAM_LINES)
+
+
+def _fit_program_font(editor: CodeEditor, box_height: float, lines: int) -> float:
+    """按图元高度反推字号（page 坐标），让 N 行程序基本铺满图元框。
+
+    widget 是通过 QGraphicsProxyWidget 挂到图元上的：字体 point size 先按
+    逻辑 DPI 变成 page 像素，再乘视图缩放才是屏幕像素。CodeEditor 自带的
+    11pt 在 3468×2666 的图元里只有约 1px，必须按框高放大。
+    """
+    target_line_px = max(4.0, box_height / max(lines, 1) * 0.34)
+    font = QFont("Consolas")
+    lo, hi = 6.0, 400.0
+    for _ in range(24):
+        mid = (lo + hi) / 2.0
+        font.setPointSizeF(mid)
+        if QFontMetrics(font).height() < target_line_px:
+            lo = mid
+        else:
+            hi = mid
+    font.setPointSizeF(lo)
+    editor.set_editor_font(font)   # 正文 / 文档 / 行号栏一起改
+    return lo
+
+
+def _make_program_monitor(host: QWidget, element) -> CodeEditor:
+    """widget 图元工厂：造只读的机器人程序编辑器（行号 + 语法高亮）。"""
+    editor = CodeEditor(host)
+    item = element.item() if element is not None else None
+    box_height = float(item.boundingRect().height()) if item is not None else 0.0
+    if box_height > 0:
+        # 按每屏 14 行定字号；robot 文件更长时滚动查看，PLC 一页也是 14 行。
+        _fit_program_font(editor, box_height, len(_DEMO_PROGRAM_LINES))
+    editor.setReadOnly(True)
+    editor.setPlainText(_startup_program_text())
+    editor.setToolTip(
+        f"程序监控：{PROGRAM_FILE.name}（启动自动打开）· "
+        "prg_texts 下发程序文本，current_exe_line 标记执行行")
+    return editor
 
 
 def ensure_cjk_fonts() -> int:
@@ -73,12 +146,16 @@ class DemoWindow(QMainWindow):
                  variables: SceneVariables,
                  server: DemoOpcUaServer | None = None,
                  *, endpoint: str = "", auto_step: bool = True,
+                 editor_monitor: EditorModbusMonitor | None = None,
+                 modbus_sim: ModbusEditorSimServer | None = None,
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.stage = stage
         self.bridge = bridge
         self.variables = variables
         self.server = server
+        self.editor_monitor = editor_monitor
+        self.modbus_sim = modbus_sim
         self.endpoint = endpoint or bridge.endpoint
         self._rows: dict[str, int] = {}
         self._selected_tag = ""
@@ -90,13 +167,20 @@ class DemoWindow(QMainWindow):
         self.setWindowTitle("App_Demo2 — OPC UA 场景运行态")
         self.resize(1500, 860)
         self._build_ui()
+        editor = self._program_editor()
+        if editor is not None:
+            editor.installEventFilter(self)   # 进出 editor 时切换画布缩放门控
+        self.stage.view.viewport().installEventFilter(self)  # editor 区域的滚轮分流
         # fit_mode='none' 下不会随 resize 反复取景；布局跑完后再铺一次，
         # 之后滚轮缩放的结果就不会被窗口尺寸变化冲掉。
         QTimer.singleShot(0, self._initial_fit)
 
         bridge.valueChanged.connect(self._on_value_changed)
         bridge.connectionChanged.connect(self._on_connection)
-        # bridge.logMessage.connect(self.log)
+        bridge.logMessage.connect(self.log)
+        if editor_monitor is not None:
+            editor_monitor.statusChanged.connect(self._on_modbus_status)
+            editor_monitor.start()
         self.log(f"场景：{Path(variables.page_path).name}，变量 {len(variables.specs)} 个，"
                  f"绑定 {len(variables.bound_tags)} 个（数组元素 "
                  f"{len(variables.array_refs)} 个）", "ok")
@@ -228,6 +312,39 @@ class DemoWindow(QMainWindow):
         except Exception as ex:
             self.log(f"更新表格值失败：{ex}", "error")
 
+    def _program_editor(self) -> CodeEditor | None:
+        editor = self.stage.widget("程序监控")
+        return editor if isinstance(editor, CodeEditor) else None
+
+    def eventFilter(self, obj, event) -> bool:
+        """editor 区域滚轮归编辑器；其余区域归画布缩放。"""
+        if obj is self.stage.view.viewport() and event.type() == QEvent.Type.Wheel:
+            # RuntimeView.wheelEvent 自己消费滚轮、不往场景里传，
+            # 所以要在 view 层就把落在 editor proxy 上的事件转给编辑器。
+            editor = self._program_editor()
+            proxy = editor.graphicsProxyWidget() if editor is not None else None
+            if proxy is not None:
+                rect = self.stage.view.mapFromScene(
+                    proxy.sceneBoundingRect()).boundingRect()
+                if rect.contains(event.position().toPoint()):
+                    # QAbstractScrollArea 的滚轮由 viewport 处理，发给控件本身不滚。
+                    QApplication.sendEvent(editor.viewport(), QWheelEvent(
+                        event.position(), event.globalPosition(),
+                        event.pixelDelta(), event.angleDelta(),
+                        event.buttons(), event.modifiers(),
+                        event.phase(), event.isInverted()))
+                    return True
+        if obj is self._program_editor():
+            if event.type() == QEvent.Type.Enter:
+                self.stage.view.set_zoom_enabled(False)
+            elif event.type() == QEvent.Type.Leave:
+                self.stage.view.set_zoom_enabled(True)
+        return super().eventFilter(obj, event)
+
+    def _on_modbus_status(self, connected: bool, detail: str) -> None:
+        self.log("程序监控 Modbus：" + ("已连接 " if connected else "未连接 ")
+                 + detail, "ok" if connected else "warn")
+
     def _on_select(self) -> None:
         items = self.table.selectedItems()
         if not items:
@@ -263,6 +380,8 @@ class DemoWindow(QMainWindow):
     def _simulate_once(self) -> None:
         if self.server is not None:
             self.server.step()
+        if self.modbus_sim is not None:
+            self.modbus_sim.step()
 
     def _verify(self) -> None:
         with open(self.variables.page_path, encoding="utf-8") as fh:
@@ -294,6 +413,11 @@ class DemoWindow(QMainWindow):
         self.bridge.stop()
         if self.server is not None:
             self.server.stop()
+        if self.editor_monitor is not None:
+            self.editor_monitor.stop()
+        if self.modbus_sim is not None:
+            self.modbus_sim.stop()
+        self.stage.view.set_zoom_enabled(True)   # 别把关掉的缩放留给下一次
         self.stage.release()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
@@ -303,8 +427,9 @@ class DemoWindow(QMainWindow):
 
 def build(mode: str = "sim", endpoint: str | None = None,
           page_path: str | None = None, *, auto_step: bool = True,
-          publish_ms: int = 200) -> tuple[DemoWindow, OpcUaTagBridge,
-                                          DemoOpcUaServer | None]:
+          publish_ms: int = 200, modbus_host: str | None = None,
+          modbus_port: int | None = None) -> tuple[DemoWindow, OpcUaTagBridge,
+                                                  DemoOpcUaServer | None]:
     """造一个完整可跑的 demo，返回 (window, bridge, server)，调用方持有引用。"""
     ensure_cjk_fonts()
     variables = load_scene_variables(page_path)
@@ -315,21 +440,39 @@ def build(mode: str = "sim", endpoint: str | None = None,
     # resize 时自动 fit 冲掉用户缩放，启动时由 DemoWindow 铺一次画布。
     stage = RuntimeStage(page_path=variables.page_path, widget_mode="host",
                          fit_mode="none", navigation=True)
+    # 必须在 load() 前登记：set_factory 依赖 registry 已建好，set_mapping
+    # 先按图元名记账，load 后的 widgets.rebuild() 才会用工厂造 CodeEditor。
+    stage.set_mapping({"程序监控": _make_program_monitor})
     count = stage.load()
     if not count:
         raise RuntimeError(f"场景装载失败：{stage.load_error}")
 
     early_logs: list[tuple[str, str]] = []
     server = None
+    modbus_sim = None
     if mode == "sim":
         server = DemoOpcUaServer(
             ep, [*variables.specs, *variables.member_specs],
             message=lambda text: early_logs.append((text, "ok")))
         server.start()
+        modbus_port = int(modbus_port or free_port())
+        modbus_sim = ModbusEditorSimServer(
+            "127.0.0.1", modbus_port,
+            message=lambda text: early_logs.append((text, "ok")))
+        modbus_sim.start()
+        mb_host, mb_port = "127.0.0.1", modbus_port
+    else:
+        mb_host = modbus_host or "192.168.1.88"
+        mb_port = int(modbus_port or 502)
 
+    # editor 的在线监控只走 Modbus TCP；OPC UA 继续管场景绑定。
+    editor = stage.widget("程序监控")
+    monitor = EditorModbusMonitor(editor, mb_host, mb_port) \
+        if isinstance(editor, CodeEditor) else None
     bridge = OpcUaTagBridge(stage, variables, publish_ms=publish_ms)
     window = DemoWindow(stage, bridge, variables, server,
-                        endpoint=ep, auto_step=auto_step)
+                        endpoint=ep, auto_step=auto_step,
+                        editor_monitor=monitor, modbus_sim=modbus_sim)
     for text, level in early_logs:
         window.log(text, level)
     bridge.start()
@@ -345,6 +488,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--page", default=None, help="覆盖场景 JSON 路径")
     parser.add_argument("--publish-ms", type=int, default=200,
                         help="订阅发布周期（毫秒）")
+    parser.add_argument("--modbus-host", default=None,
+                        help="device 模式下 editor 在线监控的 Modbus TCP 主机"
+                             "（默认 192.168.1.88）")
+    parser.add_argument("--modbus-port", type=int, default=None,
+                        help="device 模式下的 Modbus TCP 端口（默认 502）")
     parser.add_argument("--no-auto-step", action="store_true",
                         help="不自动模拟推值")
     parser.add_argument("--seconds", type=float, default=0.0,
@@ -354,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     window, _bridge, _server = build(
         args.mode, args.endpoint, args.page,
-        auto_step=not args.no_auto_step, publish_ms=args.publish_ms)
+        auto_step=not args.no_auto_step, publish_ms=args.publish_ms,
+        modbus_host=args.modbus_host, modbus_port=args.modbus_port)
     window.show()
     if args.seconds > 0:
         QTimer.singleShot(int(args.seconds * 1000), app.quit)

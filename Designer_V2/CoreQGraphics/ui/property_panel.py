@@ -46,9 +46,10 @@ from ..g_widgets import (
 )
 from ..g_binding import (
     ACTION_KINDS, APPLY_KINDS, DEFAULT_ACTION, DEFAULT_APPEARANCE_RANGES,
+    DEFAULT_SCALE,
     EVENT_FIELDS,
     MODE_KINDS, WRITABLE_FIELDS, bindables_for, compatible_types,
-    normalize_ranges,
+    normalize_ranges, normalize_scale,
 )
 from .variable_picker import VariablePickerDialog
 
@@ -359,6 +360,12 @@ class PropertyPanel(QWidget):
         if not key:
             key = self.stack.widget(0).objectName()
         self._ensure_page(key)
+        # 记住这次选中的页：面板重建（改绑定 / 换选中）后回到同一页，
+        # 自动化直接调本方法切页也能被记住。
+        namespace = ("scene" if self._target is None else
+                     "multi" if isinstance(self._target, (list, tuple))
+                     else "element")
+        self._last_page[namespace] = key
         for i in range(self.stack.count()):
             widget = self.stack.widget(i)
             if widget.objectName() == key:
@@ -1116,6 +1123,10 @@ class PropertyPanel(QWidget):
                     mode_combo.setEnabled(False)
                 card.add_row(("读写方向", mode_combo))
 
+        # 数值缩放：X / Y 偏移各自的线性换算（偏移 = 变量值 × 增益 + 偏移量）。
+        if any(s.key in ("offsetX", "offsetY") for s in specs):
+            self._add_scale_rows(card, it, current)
+
         # card.add_hint(
         #     "变量下拉按各属性的兼容类型过滤候选（如勾选 / 可见性只列 Bool 变量，"
         #     "外观变化只列数值型）；下拉可编辑，手填任意 tag 同样有效。")
@@ -1136,6 +1147,46 @@ class PropertyPanel(QWidget):
         #     "X / Y 偏移：绑数值变量，运行态把图元中心移到「设计态初始中心 + 偏移」，"
         #     "偏移是场景坐标增量；只改实时变换，不改写设计数据。")
         return page
+
+    # ------------------------------------------------------------------
+    # 位置偏移的数值缩放：偏移 = 变量值 × 增益 + 偏移量
+    # ------------------------------------------------------------------
+    def _add_scale_rows(self, card: SectionCard, it, current: dict) -> None:
+        """给 X / Y 偏移各挂一行「增益 / 偏移量」（缺省 1 / 0 = 恒等）。
+
+        只影响运行态换算：外部推一个工程量（mm、百分比…），先线性换算成
+        场景坐标增量再挪图元；设计态 ``_page`` 与几何都不动。未绑定 tag 的
+        轴置灰——没有变量就没有换算对象。
+        """
+        card.add_hint("数值缩放：运行态偏移 = 变量值 × 增益 + 偏移量"
+                      "（增益 1 / 偏移量 0 即原值直用）。")
+        for axis, axis_label in (("offsetX", "X"), ("offsetY", "Y")):
+            row = current.get(axis, {})
+            scale = normalize_scale(row.get("scale")) or dict(DEFAULT_SCALE)
+            bound = bool(row.get("tag"))
+            gain = make_double(
+                scale["gain"], -1.0e6, 1.0e6, 0.1, 6,
+                tooltip="增益：偏移量 = 变量值 × 增益 + 偏移量")
+            gain.setObjectName(f"bindScaleGain{axis_label}")
+            bias = make_double(
+                scale["bias"], -1.0e6, 1.0e6, 0.1, 6,
+                tooltip="偏移量：变量值为 0 时图元相对设计位置的场景坐标增量")
+            bias.setObjectName(f"bindScaleBias{axis_label}")
+            for box in (gain, bias):
+                box.setEnabled(bound)
+                box.valueChanged.connect(
+                    lambda _v, a=axis, g=gain, b=bias:
+                    self._commit_scale(it, a, g, b))
+            card.add_row((f"{axis_label} 缩放 增益", gain), ("偏移量", bias))
+
+    def _commit_scale(self, it, axis: str, gain_box, bias_box) -> None:
+        """写回某一轴的缩放；增益 1 / 偏移量 0 时 scale 键被删掉（恒等）。"""
+        tag = it.binding_tag(axis)
+        if not tag:
+            return
+        self._commit(lambda: it.set_binding(
+            axis, tag, scale={"gain": gain_box.value(),
+                              "bias": bias_box.value()}))
 
     # ------------------------------------------------------------------
     # 外观变化：值域 → 颜色区间表

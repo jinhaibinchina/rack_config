@@ -273,20 +273,20 @@ class ModbusClient:
     def read_dis(self, count: int):
         """读取 DI[0..count-1]，返回 list[int] (0/1)；失败返回 None"""
         try:
-            rr = self._read_regs(self.DI_BASE, count, slave=self.unit)            
+            rr = self._read_regs(self.DI_BASE, count, self.unit)            
             if rr.isError():
                 return None
-            return [int(v) for v in rr[:count]]
+            return [int(v) for v in rr.registers[:count]]
         except Exception:
             return None
 
     def read_dos(self, count: int):
         """读取 DO[0..count-1]，返回 list[int] (0/1)；失败返回 None"""
         try:
-            rr = self._read_regs(self.DO_BASE, count, slave=self.unit)
+            rr = self._read_regs(self.DO_BASE, count, self.unit)
             if rr.isError():
                 return None
-            return [int(v) for v in rr[:count]]
+            return [int(v) for v in rr.registers[:count]]
         except Exception:
             return None
 

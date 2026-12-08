@@ -53,14 +53,16 @@ if __package__ in (None, ""):
         sys.path.insert(0, _ROOT)
 
 try:
-    from ..g_binding import BY_KEY, coerce as _coerce, match_range
+    from ..g_binding import (
+        BY_KEY, coerce as _coerce, match_range, scaled_value,
+    )
     from ..g_style import (
         FILL_STYLE_DEFAULT, TEXT_ALIGN_DEFAULT, normalize_brush_style,
         normalize_text_align, parse_color as _parse_color,
     )
 except ImportError:  # 脚本直跑兜底
     from g_binding import (  # type: ignore
-        BY_KEY, coerce as _coerce, match_range,
+        BY_KEY, coerce as _coerce, match_range, scaled_value,
     )
     from g_style import (  # type: ignore
         FILL_STYLE_DEFAULT, TEXT_ALIGN_DEFAULT, normalize_brush_style,
@@ -623,20 +625,20 @@ class RuntimeElement(QObject):
             it.set_page_field("context", "" if value is None else str(value))
 
     # -- 变量绑定：位置偏移 -------------------------------------------
-    def apply_position_offset(self, field: str, value: Any) -> bool:
+    def apply_position_offset(self, field: str, value: Any,
+                              scale: Any = None) -> bool:
         """把图元中心移到「设计态初始中心 + 偏移」（场景坐标），不写 ``_page``。
 
-        X / Y 两路偏移独立记账，只改Qt实时变换；父图元刚体联动到后代时
+        偏移量先按 ``scale``（增益 / 偏移量）线性换算：
+        ``偏移 = 变量值 × 增益 + 偏移量``；缺省 1 / 0 即直接吃原值。
+        X / Y 两路偏移独立记账，只改 Qt 实时变换；父图元刚体联动到后代时
         会顺带写脏 ``_page`` / 场景脏标记，这里统一快照还原，保证
         ``page_data()`` 与磁盘 JSON 始终逐字段一致。
         """
         it = self.item()
         if it is None or field not in self._bind_offsets:
             return False
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            number = 0.0
+        number = scaled_value(value, scale)
         if self._bind_base_center is None:
             cx, cy = it.page_center()
             self._bind_base_center = QPointF(float(cx), float(cy))
@@ -674,7 +676,7 @@ class RuntimeElement(QObject):
 
     # -- 变量绑定：运行态显示写入（不污染设计数据） --------------------
     def apply_binding(self, field: str, value: Any, apply: str,
-                      ranges: Any = None) -> bool:
+                      ranges: Any = None, scale: Any = None) -> bool:
         """把 tag 值写进**实时显示字段**，不写 ``_page``、不置脏、不进 undo。
 
         这是「设计态绑定 / 运行态单向读」的落点：设计数据（``_page``）只在
@@ -736,7 +738,7 @@ class RuntimeElement(QObject):
         elif key == "cornerRadius":
             it._style.corner_radius = max(0.0, float(v))
         elif key in ("offsetX", "offsetY"):
-            return self.apply_position_offset(key, v)
+            return self.apply_position_offset(key, v, scale)
         elif key == "font_size":
             it._style.font_size = max(0.0, float(v))
         else:

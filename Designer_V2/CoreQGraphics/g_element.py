@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QGraphicsItem
 from .g_style import HOVER_COLOR, Style, parse_color
 from .g_binding import (
     BY_KEY, DEFAULT_ACTION, DEFAULT_APPEARANCE_RANGES, EVENT_FIELDS,
-    normalize_binding,
+    is_identity_scale, normalize_binding, normalize_scale,
 )
 
 
@@ -735,7 +735,8 @@ class BaseItem(QGraphicsItem):
                     apply: str | None = None,
                     mode: str | None = None,
                     ranges: list[dict] | None = None,
-                    action: str | None = None) -> None:
+                    action: str | None = None,
+                    scale: dict | None = None) -> None:
         """设置一个属性的绑定；``tag`` 为空表示清除该属性。
 
         写进 ``_page['bindings']`` 走 :meth:`set_page_field`，因此自动被
@@ -747,6 +748,8 @@ class BaseItem(QGraphicsItem):
         另一项重置掉。``appearance`` 绑定的 ``ranges``（值域→颜色表）首次落
         tag 且新旧都没有时，补 :data:`g_binding.DEFAULT_APPEARANCE_RANGES`。
         按钮事件（pressed/released/clicked）缺省 action='toggle'。
+        ``scale``（位置偏移的增益 / 偏移量）同 ``None`` 沿用旧值；传恒等值
+        （增益 1 / 偏移量 0）时把该键去掉，JSON 不留无用字段。
         """
         field = str(field)
         spec = BY_KEY.get(field)
@@ -765,12 +768,17 @@ class BaseItem(QGraphicsItem):
                 ranges = [dict(r) for r in DEFAULT_APPEARANCE_RANGES]
             if action is None and field in EVENT_FIELDS:
                 action = old.get("action") or DEFAULT_ACTION
+            scale_norm = old.get("scale")
+            if scale is not None:
+                cand = normalize_scale(scale)
+                scale_norm = None if (cand is None or is_identity_scale(cand)) else cand
             entry = normalize_binding(
                 {"tag": tag,
                  "apply": apply or old["apply"],
                  "mode": mode or old["mode"],
                  **({"action": action} if action is not None else {}),
-                 **({"ranges": ranges} if ranges is not None else {})},
+                 **({"ranges": ranges} if ranges is not None else {}),
+                 **({"scale": scale_norm} if scale_norm is not None else {})},
                 spec.apply)
             if table.get(field) == entry:
                 return
